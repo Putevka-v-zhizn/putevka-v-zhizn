@@ -10,6 +10,7 @@ on:
       - docker-compose.yml
       - entrypoint.sh
       - requirements.txt
+      - scripts/wait-for-web-ready.sh
       - .github/workflows/docker-web-smoke.yml
   workflow_dispatch:
 
@@ -41,19 +42,20 @@ jobs:
       - name: Check Gunicorn and authenticate through Django
         run: |
           set -euo pipefail
-          curl --retry 45 --retry-delay 2 --retry-all-errors --retry-max-time 120 --max-time 5 \
-            --fail --silent --show-error --output /dev/null \
-            http://127.0.0.1:8000/admin/login/
+          bash scripts/wait-for-web-ready.sh 127.0.0.1
+          address="$(docker compose port web 8000)"
+          test "$(curl --fail --silent --show-error --max-time 5 "http://$address/healthz")" = ok
           docker compose exec -T web sh -ec '
             tr "\\000" " " </proc/1/cmdline | grep -i gunicorn
             test -s /app/staticfiles/admin/css/base.css
           '
-          python3 - <<'PY'
+          python3 - "$address" <<'PY'
           import http.cookiejar
+          import sys
           import urllib.parse
           import urllib.request
 
-          login = "http://127.0.0.1:8000/admin/login/"
+          login = f"http://{sys.argv[1]}/admin/login/"
           cookies = http.cookiejar.CookieJar()
           browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cookies))
           with browser.open(login, timeout=10) as response:
@@ -71,6 +73,16 @@ jobs:
               assert urllib.parse.urlsplit(response.url).path == "/admin/", response.url
           assert any(cookie.name == "sessionid" for cookie in cookies), "Login did not create a session"
           PY
+      - name: Check probe responses with PostgreSQL stopped
+        run: |
+          set -euo pipefail
+          address="$(docker compose port web 8000)"
+          docker compose stop db
+          test "$(curl --fail --silent --show-error --max-time 5 "http://$address/healthz")" = ok
+          status="$(curl --silent --show-error --max-time 5 --output /tmp/readyz.txt \
+            --write-out '%{http_code}' "http://$address/readyz")"
+          test "$status" = 503
+          test "$(cat /tmp/readyz.txt)" = unavailable
       - name: Print startup logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150 web db
