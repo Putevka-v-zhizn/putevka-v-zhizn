@@ -1,5 +1,9 @@
 {$QA_DOMAIN} {
 	encode zstd gzip
+	@internal_probes path /readyz /readyz/* /metrics /metrics/*
+	handle @internal_probes {
+		respond 404
+	}
 	handle_path /static/* {
 		root * /srv/static
 		file_server

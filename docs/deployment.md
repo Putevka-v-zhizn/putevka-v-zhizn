@@ -19,6 +19,12 @@ Workflow:
 
 Workflow устанавливает Python-зависимости, запускает Django-тесты с coverage и загружает `coverage.xml` как artifact.
 
+## Production
+
+Workflow **Deploy Production** ждёт HTTP `200` от `/readyz`. Он обращается к опубликованному loopback-порту сервиса `web`, который возвращает `docker compose port web 8000`, и передаёт `PROD_HEALTHCHECK_HOST` как заголовок `Host`. Проверка готовности выполняет `SELECT 1` и при недоступном PostgreSQL возвращает `503 unavailable`. Публичный `/healthz` возвращает `200 ok` без обращения к базе.
+
+Перед выкладкой скопируй `deploy/production/nginx/putevka-internal-probes.conf` в `/etc/nginx/snippets/` и добавь `include /etc/nginx/snippets/putevka-internal-probes.conf;` в каждый публичный блок `server` сайта перед редиректами. Проверь конфигурацию через `nginx -t` и перечитай её через `systemctl reload nginx`. Через публичный Nginx `/readyz` и `/metrics` должны возвращать `404`.
+
 ## Beta-сервер
 
 Workflow:
