@@ -16,6 +16,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Test PostgreSQL backup state
+        run: |
+          bash -n scripts/backup-postgres-to-yadisk.sh
+          bash scripts/tests/test-backup-postgres.sh
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
