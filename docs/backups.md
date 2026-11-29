@@ -49,4 +49,10 @@ sudo journalctl -u putevka-postgres-backup.service -n 100 --no-pager
 
 В `/etc/putevka-backup.env` укажи настоящий `APP_DIR` и один из crypt remote: `yadisk_oauth_crypt` для OAuth либо `yadisk_crypt` для WebDAV. Нативный remote без суффикса `_crypt` не шифрует дампы. Timer запускает задачу ежедневно в 03:30 UTC (10:30 по Томску при UTC+7) и наверстывает запуск после перезагрузки. Один запуск ограничен 30 минутами, а rclone выводит прогресс в журнал раз в 30 секунд.
 
+## Состояние для мониторинга
+
+В `/var/lib/putevka-postgres-backup/last-success` хранится Unix-время успешной загрузки обоих файлов. Ошибка загрузки сохраняет прежнее значение. Если загрузка прошла, но ротация завершилась ошибкой, время обновляется, а systemd регистрирует сбой. Файл `last-result` содержит результат последнего завершившегося запуска systemd, например `success`, `exit-code` или `timeout`.
+
+При первой установке мониторинга выполни workflow **Configure Production Backups** с включённым `run_backup_now`. Успешный запуск создаст обе отметки для Netdata. Для диагностики используй `journalctl -u putevka-postgres-backup.service` и `systemctl show -p ActiveState -p Result putevka-postgres-backup.service`.
+
 Раз в квартал скачивай один архив в отдельную папку и проверяй `sha256sum -c *.sha256` и `pg_restore --list`; не восстанавливай тестовый файл поверх production.

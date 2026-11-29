@@ -5,8 +5,12 @@ After=network-online.target docker.service
 
 [Service]
 Type=oneshot
-EnvironmentFile=/etc/putevka-backup.env
+# Allow ExecStopPost to report failures when the backup environment file is missing.
+EnvironmentFile=-/etc/putevka-backup.env
+StateDirectory=putevka-postgres-backup
+StateDirectoryMode=0755
 ExecStart=/usr/local/sbin/putevka-postgres-backup
+ExecStopPost=/usr/local/sbin/putevka-postgres-backup --record-result
 # Prevent a failed network transfer from blocking all later scheduled backups.
 TimeoutStartSec=30min
 Nice=10
