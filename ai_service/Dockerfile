@@ -15,6 +15,7 @@ RUN pip install --upgrade pip \
     && pip install --no-cache-dir --timeout 30 --retries 10 -r requirements.txt
 
 COPY ai_service ./ai_service
+COPY worker_activity.py .
 RUN mkdir -p core
 COPY core/llm_safe.py ./core/llm_safe.py
 COPY core/__init__.py ./core/__init__.py

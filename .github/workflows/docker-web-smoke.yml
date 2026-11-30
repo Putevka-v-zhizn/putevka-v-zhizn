@@ -35,6 +35,8 @@ jobs:
           DEBUG=false
           ALLOWED_HOSTS=127.0.0.1
           BASE_URL=http://127.0.0.1:8000
+          AI_SERVICE_TOKEN=smoke-ai-only
+          TELEGRAM_SERVICE_TOKEN=smoke-telegram-only
           DJANGO_SUPERUSER_USERNAME=smoke-admin
           DJANGO_SUPERUSER_PASSWORD=smoke-admin-only
           ENV
@@ -85,21 +87,66 @@ jobs:
               with urlopen("http://127.0.0.1:8000/metrics", timeout=5) as response:
                   assert response.headers["X-Putevka-Metrics-Generation"]
                   families = text_string_to_metric_families(response.read().decode())
-                  return {
-                      sample.labels["status_class"]: sample.value
+                  return [
+                      sample
                       for family in families for sample in family.samples
-                      if sample.name == "putevka_django_http_request_duration_seconds_count"
-                  }
+                  ]
+
+          def request_counts():
+              return {
+                  sample.labels["status_class"]: sample.value
+                  for sample in scrape()
+                  if sample.name == "putevka_django_http_request_duration_seconds_count"
+              }
 
           assert len(glob.glob("/tmp/putevka-prometheus/histogram_*.db")) == 2
-          before = scrape()
+          available = [sample for sample in scrape() if sample.name == "putevka_queue_available"]
+          assert len(available) == 2
+          assert {sample.labels["queue"]: sample.value for sample in available} == {"ai": 1, "telegram": 1}
+          before = request_counts()
           for path in ("/healthz", "/readyz", "/metrics"):
               with urlopen("http://127.0.0.1:8000" + path, timeout=5) as response:
                   assert response.status == 200
-          assert scrape() == before
+          assert request_counts() == before
           with urlopen("http://127.0.0.1:8000/admin/login/", timeout=5) as response:
               assert response.status == 200
-          assert scrape()["2xx"] == before["2xx"] + 1
+          assert request_counts()["2xx"] == before["2xx"] + 1
+          PY
+      - name: Check worker activity across stop and restart
+        run: |
+          docker compose exec -T web python - <<'PY'
+          import os
+          import subprocess
+          import sys
+          import time
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+
+          def observe_poll(service, prefix, marker, previous):
+              env = dict(os.environ, WORKER_ACTIVITY_FILE=str(marker))
+              env[f"{prefix}_DJANGO_BASE_URL"] = "http://127.0.0.1:8000"
+              env[f"{prefix}_WORKER_POLLING_INTERVAL"] = "1"
+              with subprocess.Popen([sys.executable, "-m", service + ".worker"], env=env) as worker:
+                  try:
+                      for _ in range(100):
+                          if marker.is_file() and marker.stat().st_mtime_ns > previous:
+                              return
+                          if worker.poll() is not None:
+                              raise AssertionError(f"{service} exited before a successful poll")
+                          time.sleep(0.1)
+                      raise AssertionError(f"{service} did not update its activity marker")
+                  finally:
+                      if worker.poll() is None:
+                          worker.terminate()
+
+          with TemporaryDirectory() as directory:
+              for service, prefix in (("ai_service", "AI"), ("telegram_service", "TELEGRAM")):
+                  marker = Path(directory) / service
+                  observe_poll(service, prefix, marker, 0)
+                  timestamp = marker.stat().st_mtime_ns
+                  time.sleep(2)
+                  assert marker.stat().st_mtime_ns == timestamp
+                  observe_poll(service, prefix, marker, timestamp)
           PY
       - name: Check probe and metrics responses with PostgreSQL stopped
         run: |
@@ -111,9 +158,20 @@ jobs:
             --write-out '%{http_code}' "http://$address/readyz")"
           test "$status" = 503
           test "$(cat /tmp/readyz.txt)" = unavailable
-          status="$(curl --silent --show-error --max-time 5 --output /dev/null \
-            --write-out '%{http_code}' "http://$address/metrics")"
-          test "$status" = 200
+          metrics="$(curl --fail --silent --show-error --max-time 5 "http://$address/metrics")"
+          grep -q '^putevka_django_http_request_duration_seconds_bucket{' <<<"$metrics"
+          grep -Fx 'putevka_queue_available{queue="ai"} 0.0' <<<"$metrics"
+          grep -Fx 'putevka_queue_available{queue="telegram"} 0.0' <<<"$metrics"
+          test "$(grep -c '^putevka_queue_.*{' <<<"$metrics")" = 2
+      - name: Check queue metrics after PostgreSQL recovers
+        run: |
+          set -euo pipefail
+          docker compose start db
+          bash scripts/wait-for-web-ready.sh 127.0.0.1
+          address="$(docker compose port web 8000)"
+          metrics="$(curl --fail --silent --show-error --max-time 5 "http://$address/metrics")"
+          grep -Fx 'putevka_queue_available{queue="ai"} 1.0' <<<"$metrics"
+          grep -Fx 'putevka_queue_available{queue="telegram"} 1.0' <<<"$metrics"
       - name: Print startup logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150 web db
