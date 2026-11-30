@@ -71,5 +71,9 @@ python Shadows/notification_worker.py &
 
 # Close database connections at the end of each web request by default.
 export DJANGO_DB_CONN_MAX_AGE="${DJANGO_DB_CONN_MAX_AGE:-0}"
+export PROMETHEUS_MULTIPROC_DIR=/tmp/putevka-prometheus
+mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
+find "$PROMETHEUS_MULTIPROC_DIR" -maxdepth 1 -type f -name '*.db' -delete
+export DJANGO_HTTP_METRICS_GENERATION="$(date +%s%N)"
 exec gunicorn Putevka.wsgi:application --bind 0.0.0.0:8000 \
     --worker-class gthread --workers 2 --threads 2 --timeout 60
