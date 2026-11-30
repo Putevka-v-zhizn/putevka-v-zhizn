@@ -1,0 +1,12 @@
+services:
+  web:
+    environment:
+      PUTEVKA_STRUCTURED_LOGS: "1"
+    logging:
+      driver: syslog
+      options:
+        syslog-address: unixgram:///run/systemd/journal.putevka/dev-log
+        syslog-format: rfc3164
+        tag: putevka-web
+        cache-max-size: "5m"
+        cache-max-file: "2"
