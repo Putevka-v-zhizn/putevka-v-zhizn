@@ -7,6 +7,7 @@ import requests
 
 from telegram_service.client import DjangoTelegramClient
 from telegram_service.telegram_runtime import build_bots, to_telebot_markup
+from worker_activity import record_success
 
 
 logging.basicConfig(
@@ -73,6 +74,7 @@ def run_outgoing_worker(client: DjangoTelegramClient, bots: dict):
             time.sleep(POLLING_INTERVAL)
             continue
 
+        record_success()
         if not message:
             time.sleep(POLLING_INTERVAL)
             continue

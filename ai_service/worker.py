@@ -11,6 +11,7 @@ from ai_service.logging_config import configure_logging
 from ai_service.tasks.fill_form import ask_openai_fill
 from ai_service.tasks.reviewer import review_letter
 from ai_service.tasks.transcribe import transcribe_media_file
+from worker_activity import record_success
 
 
 configure_logging()
@@ -78,6 +79,7 @@ def run_once(client: DjangoAiClient) -> bool:
         logger.warning("Django AI API is unavailable, retrying in %ss", POLLING_INTERVAL, exc_info=True)
         time.sleep(POLLING_INTERVAL)
         return False
+    record_success()
     if not task:
         logger.debug("No AI task claimed")
         return False
@@ -96,6 +98,7 @@ def run_once(client: DjangoAiClient) -> bool:
         while not stop_heartbeat.wait(max(5, LEASE_SECONDS // 3)):
             try:
                 client.heartbeat(task_id, lease_seconds=LEASE_SECONDS)
+                record_success()
                 logger.debug("Heartbeat sent for AI task task_id=%s", task_id)
             except Exception:
                 logger.exception("Failed heartbeat for AI task %s", task_id)

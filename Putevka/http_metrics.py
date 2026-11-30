@@ -7,6 +7,8 @@ from django.views.decorators.http import require_GET
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Histogram, generate_latest
 from prometheus_client.multiprocess import MultiProcessCollector
 
+from core.queue_metrics import render_queue_metrics
+
 
 REGISTRY = CollectorRegistry()
 STATUS_CLASSES = ("1xx", "2xx", "3xx", "4xx", "5xx", "other")
@@ -43,7 +45,7 @@ def metrics(request):
     if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
         registry = CollectorRegistry()
         MultiProcessCollector(registry)
-    response = HttpResponse(generate_latest(registry), content_type=CONTENT_TYPE_LATEST)
+    response = HttpResponse(generate_latest(registry) + render_queue_metrics(), content_type=CONTENT_TYPE_LATEST)
     if generation := os.environ.get("DJANGO_HTTP_METRICS_GENERATION"):
         response["X-Putevka-Metrics-Generation"] = generation
     return response

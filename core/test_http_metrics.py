@@ -26,6 +26,11 @@ urlpatterns = [
     MIDDLEWARE=["Putevka.http_metrics.HttpMetricsMiddleware"],
 )
 class HttpMetricsTests(SimpleTestCase):
+    def setUp(self):
+        snapshot = patch("core.queue_metrics.read_snapshot", side_effect=TimeoutError)
+        snapshot.start()
+        self.addCleanup(snapshot.stop)
+
     @patch("django.core.handlers.exception.log_response")
     @patch("django.core.handlers.base.log_response")
     def test_request_statuses_and_operational_paths(self, _base_log, _exception_log):
@@ -45,7 +50,7 @@ class HttpMetricsTests(SimpleTestCase):
             self.assertGreaterEqual(observations[status].observe.call_args.args[0], 0)
         observations["other"].observe.assert_not_called()
 
-    def test_metrics_prometheus_format_and_no_database(self):
+    def test_http_metrics_survive_queue_database_timeout(self):
         response = self.client.get("/metrics")
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/plain", response.headers["Content-Type"])
@@ -54,6 +59,12 @@ class HttpMetricsTests(SimpleTestCase):
         self.assertEqual(families[0].name, "putevka_django_http_request_duration_seconds")
         labels = {sample.labels["status_class"] for sample in families[0].samples}
         self.assertEqual(labels, {"1xx", "2xx", "3xx", "4xx", "5xx", "other"})
+        queue_families = [family for family in families if family.name.startswith("putevka_queue_")]
+        self.assertEqual([family.name for family in queue_families], ["putevka_queue_available"])
+        self.assertEqual(
+            {sample.labels["queue"]: sample.value for sample in queue_families[0].samples},
+            {"ai": 0, "telegram": 0},
+        )
 
     def test_count_is_visible_in_next_scrape(self):
         def count():

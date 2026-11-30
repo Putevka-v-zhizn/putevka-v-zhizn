@@ -10,12 +10,17 @@ from django.views.decorators.http import require_safe
 POSTGRES_PROBE_TIMEOUT = 3
 
 
-async def _check_postgresql(params):
+async def _execute(database, statement, parameters, fetch):
+    cursor = await database.execute(statement, parameters) if parameters else await database.execute(statement)
+    return await cursor.fetchall() if fetch else None
+
+
+async def _query_postgresql(params, statement, parameters, fetch):
     async with asyncio.timeout(POSTGRES_PROBE_TIMEOUT):
         async with await psycopg.AsyncConnection.connect(autocommit=True, **params) as database:
-            query = asyncio.create_task(database.execute("SELECT 1"))
+            query = asyncio.create_task(_execute(database, statement, parameters, fetch))
             try:
-                await asyncio.shield(query)
+                return await asyncio.shield(query)
             finally:
                 if not query.done():
                     # Close this disposable connection before cancelling the query task.
@@ -23,6 +28,17 @@ async def _check_postgresql(params):
                     await database.close()
                     query.cancel()
                     await asyncio.gather(query, return_exceptions=True)
+
+
+def query_postgresql(statement, parameters=(), *, fetch=False):
+    # Reuse Django's connection parameters, including the database used in tests.
+    params = connection.get_connection_params()
+    params.pop("cursor_factory", None)
+    # Django's timestamp adapter assumes its session timezone initialization ran.
+    params.pop("context", None)
+    params["options"] = f"{params.get('options', '')} -c statement_timeout=2000".strip()
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        return runner.run(_query_postgresql(params, statement, parameters, fetch))
 
 
 @require_safe
@@ -36,12 +52,7 @@ def healthz(request):
 def readyz(request):
     try:
         if connection.vendor == "postgresql":
-            # Reuse Django's connection parameters, including the database used in tests.
-            params = connection.get_connection_params()
-            params.pop("cursor_factory", None)
-            params["options"] = f"{params.get('options', '')} -c statement_timeout=2000".strip()
-            with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
-                runner.run(_check_postgresql(params))
+            query_postgresql("SELECT 1")
         else:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT 1")

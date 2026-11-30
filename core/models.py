@@ -705,6 +705,7 @@ class TelegramMessageTask(models.Model):
     locked_by = models.CharField(max_length=128, blank=True, default="")
     locked_until = models.DateTimeField(null=True, blank=True, db_index=True)
     sent_at = models.DateTimeField(null=True, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
     error = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
