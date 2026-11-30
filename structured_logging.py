@@ -19,7 +19,8 @@ TASK_TYPES = {
 }
 RESULTS = {"success", "task_error", "report_error"}
 STRUCTURED = os.getenv("PUTEVKA_STRUCTURED_LOGS") == "1"
-LOG_STREAM = sys.stderr
+LOG_STDOUT = sys.stdout
+LOG_STDERR = sys.stderr
 
 
 def technical_id(value):
@@ -71,16 +72,28 @@ def event_log(logger, level, event, *, exc_info=None, **fields):
     logger.log(level, event, exc_info=exc_info, extra={"event": event, **fields})
 
 
+def below_error(record):
+    return record.levelno < logging.ERROR
+
+
 def production_config(service, level):
     return {
         "version": 1,
         "disable_existing_loggers": False,
         "formatters": {"json": {"()": JsonFormatter, "service": service}},
+        "filters": {"below_error": {"()": lambda: below_error}},
         "handlers": {
-            "json": {"class": "logging.StreamHandler", "stream": LOG_STREAM, "formatter": "json"},
+            "stdout": {
+                "class": "logging.StreamHandler", "stream": LOG_STDOUT,
+                "formatter": "json", "filters": ["below_error"],
+            },
+            "stderr": {
+                "class": "logging.StreamHandler", "stream": LOG_STDERR,
+                "formatter": "json", "level": "ERROR",
+            },
             "discard": {"class": "logging.NullHandler"},
         },
-        "root": {"handlers": ["json"], "level": level},
+        "root": {"handlers": ["stdout", "stderr"], "level": level},
         "loggers": {
             "production_entry": {"level": "ERROR"},
             "django": {"handlers": [], "level": os.getenv("DJANGO_LOG_LEVEL", level).upper()},

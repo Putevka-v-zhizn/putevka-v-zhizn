@@ -17,7 +17,8 @@ def main():
         run_target(invocation, target)
         return
 
-    logs.LOG_STREAM = os.fdopen(os.dup(2), "w", encoding="utf-8", buffering=1)
+    logs.LOG_STDOUT = os.fdopen(os.dup(1), "w", encoding="utf-8", buffering=1)
+    logs.LOG_STDERR = os.fdopen(os.dup(2), "w", encoding="utf-8", buffering=1)
     sys.stdout.flush()
     sys.stderr.flush()
     with open(os.devnull, "wb") as sink:
