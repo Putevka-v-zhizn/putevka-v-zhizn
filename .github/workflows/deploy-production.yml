@@ -109,12 +109,19 @@ jobs:
             exit 1
           fi
 
+          if [ ! -S /run/systemd/journal.putevka/dev-log ] || ! systemctl is-active --quiet putevka-log-retention.timer; then
+            echo "Install and verify the Putevka application journal before deploying ADM-68." >&2
+            exit 1
+          fi
+          compose() {
+            docker compose -f docker-compose.yml -f docker-compose.production.yml "$@"
+          }
           git reset --hard "$deploy_sha"
-          docker compose up -d --build
-          docker compose ps
+          compose up -d --build
+          compose ps
 
           bash scripts/wait-for-web-ready.sh "$deploy_healthcheck_host"
-          address="$(docker compose port web 8000)"
+          address="$(compose port web 8000)"
           metrics_status="$(curl --silent --show-error --noproxy '*' --max-time 5 \
             --header "Host: $deploy_healthcheck_host" --output /dev/null --write-out '%{http_code}' \
             "http://$address/metrics")"
