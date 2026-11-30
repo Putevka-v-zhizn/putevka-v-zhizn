@@ -17,7 +17,7 @@ REQUEST_DURATION = Histogram(
     "putevka_django_http_request_duration_seconds",
     "Time in seconds until Django returns the HTTP response.",
     ("status_class",),
-    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60),
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 2.5, 5, 10, 30, 60),
     registry=REGISTRY,
 )
 OBSERVATIONS = {status: REQUEST_DURATION.labels(status) for status in STATUS_CLASSES}

@@ -59,6 +59,11 @@ class HttpMetricsTests(SimpleTestCase):
         self.assertEqual(families[0].name, "putevka_django_http_request_duration_seconds")
         labels = {sample.labels["status_class"] for sample in families[0].samples}
         self.assertEqual(labels, {"1xx", "2xx", "3xx", "4xx", "5xx", "other"})
+        alert_bucket_labels = {
+            sample.labels["status_class"] for sample in families[0].samples
+            if sample.labels.get("le") == "2.0"
+        }
+        self.assertEqual(alert_bucket_labels, labels)
         queue_families = [family for family in families if family.name.startswith("putevka_queue_")]
         self.assertEqual([family.name for family in queue_families], ["putevka_queue_available"])
         self.assertEqual(
