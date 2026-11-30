@@ -73,7 +73,35 @@ jobs:
               assert urllib.parse.urlsplit(response.url).path == "/admin/", response.url
           assert any(cookie.name == "sessionid" for cookie in cookies), "Login did not create a session"
           PY
-      - name: Check probe responses with PostgreSQL stopped
+      - name: Verify the Gunicorn metrics endpoint
+        run: |
+          docker compose exec -T web python - <<'PY'
+          import glob
+          from urllib.request import urlopen
+
+          from prometheus_client.parser import text_string_to_metric_families
+
+          def scrape():
+              with urlopen("http://127.0.0.1:8000/metrics", timeout=5) as response:
+                  assert response.headers["X-Putevka-Metrics-Generation"]
+                  families = text_string_to_metric_families(response.read().decode())
+                  return {
+                      sample.labels["status_class"]: sample.value
+                      for family in families for sample in family.samples
+                      if sample.name == "putevka_django_http_request_duration_seconds_count"
+                  }
+
+          assert len(glob.glob("/tmp/putevka-prometheus/histogram_*.db")) == 2
+          before = scrape()
+          for path in ("/healthz", "/readyz", "/metrics"):
+              with urlopen("http://127.0.0.1:8000" + path, timeout=5) as response:
+                  assert response.status == 200
+          assert scrape() == before
+          with urlopen("http://127.0.0.1:8000/admin/login/", timeout=5) as response:
+              assert response.status == 200
+          assert scrape()["2xx"] == before["2xx"] + 1
+          PY
+      - name: Check probe and metrics responses with PostgreSQL stopped
         run: |
           set -euo pipefail
           address="$(docker compose port web 8000)"
@@ -83,6 +111,9 @@ jobs:
             --write-out '%{http_code}' "http://$address/readyz")"
           test "$status" = 503
           test "$(cat /tmp/readyz.txt)" = unavailable
+          status="$(curl --silent --show-error --max-time 5 --output /dev/null \
+            --write-out '%{http_code}' "http://$address/metrics")"
+          test "$status" = 200
       - name: Print startup logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150 web db

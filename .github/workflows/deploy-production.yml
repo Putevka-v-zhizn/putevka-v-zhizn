@@ -114,6 +114,11 @@ jobs:
           docker compose ps
 
           bash scripts/wait-for-web-ready.sh "$deploy_healthcheck_host"
+          address="$(docker compose port web 8000)"
+          metrics_status="$(curl --silent --show-error --noproxy '*' --max-time 5 \
+            --header "Host: $deploy_healthcheck_host" --output /dev/null --write-out '%{http_code}' \
+            "http://$address/metrics")"
+          test "$metrics_status" = 200
           REMOTE
 
   deploy-mcp:
