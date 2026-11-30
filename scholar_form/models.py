@@ -609,6 +609,9 @@ class UserPersonalData(models.Model):
     class Meta:
         verbose_name = "Персональные данные"
         verbose_name_plural = "Персональные данные"
+        permissions = [
+            ("export_userpersonaldata", "Может выгружать принятые персональные данные"),
+        ]
 
     def __str__(self):
         return f"Персональные данные {self.user}"
