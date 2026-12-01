@@ -688,7 +688,7 @@ Workflow документации собирает сайт на Material for Mk
 ## Статистика запросов PostgreSQL в production
 
 Workflow **Deploy Production** включает `pg_stat_statements` через
-`docker-compose.postgres-stats.yml` и создаёт расширение в `POSTGRES_DB`
+`deploy/postgres/postgresql.conf` и создаёт расширение в `POSTGRES_DB`
 после готовности базы. Команда создания расширения применяется и к существующему
 тому. При первом применении Compose пересоздаст контейнер PostgreSQL, поэтому
 запланируйте выкладку на окно обслуживания.

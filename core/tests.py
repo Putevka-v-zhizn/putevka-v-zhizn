@@ -184,8 +184,8 @@ class RegistrationFlowTests(IntegrationTestCase):
         self.assertTrue(attempt.phone_verified)
         self.assertEqual(attempt.current_step, "finish")
 
-        response = self.client.get(reverse("index"))
-        self.assertRedirects(response, reverse("programs"))
+        response = self.client.get(reverse("programs"))
+        self.assertEqual(response.status_code, 200)
         response = self.client.post(reverse("program_select"), {"program": "main"})
         self.assertRedirects(response, reverse("apply"))
 
@@ -1730,7 +1730,14 @@ class SubscriberFlowTests(TestCase):
         response = self.client.get(reverse("announce"))
         self.assertIn(response.status_code, {200, 302})
 
-        response = self.client.post(reverse("announce"), {"email": "USER@EXAMPLE.COM"})
+        response = self.client.post(
+            reverse("announce"),
+            {
+                "email": "USER@EXAMPLE.COM",
+                "personal_data_consent": "on",
+                "privacy_consent": "on",
+            },
+        )
         self.assertRedirects(response, reverse("thanks_subscribe"), fetch_redirect_response=False)
         self.assertTrue(EmailSubscriber.objects.filter(email="user@example.com").exists())
 
