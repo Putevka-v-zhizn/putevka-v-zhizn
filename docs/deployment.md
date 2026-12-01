@@ -684,3 +684,18 @@ Workflow документации собирает сайт на Material for Mk
 .\.venv\Scripts\python.exe -m pip install -r requirements-docs.txt
 .\.venv\Scripts\python.exe -m mkdocs serve
 ```
+
+## Статистика запросов PostgreSQL в production
+
+Workflow **Deploy Production** включает `pg_stat_statements` через
+`deploy/postgres/postgresql.conf` и создаёт расширение в `POSTGRES_DB`
+после готовности базы. Команда создания расширения применяется и к существующему
+тому. При первом применении Compose пересоздаст контейнер PostgreSQL, поэтому
+запланируйте выкладку на окно обслуживания.
+
+Для последующих ручных операций с этим Compose-стеком используйте оба файла:
+`docker compose -f docker-compose.yml -f docker-compose.postgres-stats.yml`.
+
+В Netdata Cloud откройте **Live → Top Queries** на продовом узле. Для поиска
+запросов, которые читают блоки мимо буферного кэша PostgreSQL, выберите
+**Shared Blocks Read**. Статистика начинает накапливаться после включения расширения.
