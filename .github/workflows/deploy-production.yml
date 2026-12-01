@@ -110,8 +110,11 @@ jobs:
           fi
 
           git reset --hard "$deploy_sha"
-          docker compose up -d --build
-          docker compose ps
+          compose=(docker compose -f docker-compose.yml -f docker-compose.postgres-stats.yml)
+          "${compose[@]}" up -d --wait --wait-timeout 60 db
+          "${compose[@]}" exec -T db sh -c 'PGOPTIONS="-c lock_timeout=5s -c statement_timeout=15s" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"'
+          "${compose[@]}" up -d --build
+          "${compose[@]}" ps
 
           # The existing application redirects an unauthenticated request to
           # its login page. Startup includes migrations and collectstatic, so
@@ -128,7 +131,7 @@ jobs:
           done
 
           echo "Web did not become ready within 60 seconds." >&2
-          docker compose ps >&2
-          docker compose logs --tail=100 web >&2
+          "${compose[@]}" ps >&2
+          "${compose[@]}" logs --tail=100 web >&2
           exit 1
           REMOTE
