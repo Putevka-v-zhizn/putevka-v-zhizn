@@ -677,3 +677,14 @@ Workflow документации собирает сайт на Material for Mk
 .\.venv\Scripts\python.exe -m pip install -r requirements-docs.txt
 .\.venv\Scripts\python.exe -m mkdocs serve
 ```
+
+## Статистика запросов PostgreSQL в production
+
+`docker-compose.production.yml` подключает `deploy/postgres/postgresql.conf`.
+Workflow **Deploy Production** создаёт `pg_stat_statements` в `POSTGRES_DB`
+после готовности базы, в том числе при использовании существующего тома. При
+первом применении Compose пересоздаст контейнер PostgreSQL.
+
+В Netdata Cloud откройте **Live → Top Queries** на продовом узле после включения
+`functions.top_queries` у коллектора PostgreSQL. В **Shared Blocks Read**
+видны накопленные чтения блоков мимо буферного кэша PostgreSQL.

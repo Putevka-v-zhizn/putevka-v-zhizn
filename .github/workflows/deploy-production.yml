@@ -117,7 +117,8 @@ jobs:
             docker compose -f docker-compose.yml -f docker-compose.production.yml "$@"
           }
           git reset --hard "$deploy_sha"
-          compose up -d --build
+          compose up -d --build --wait --wait-timeout 60
+          compose exec -T db sh -c 'PGOPTIONS="-c lock_timeout=5s -c statement_timeout=15s" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"'
           compose ps
 
           bash scripts/wait-for-web-ready.sh "$deploy_healthcheck_host"
