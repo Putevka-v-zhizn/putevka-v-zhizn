@@ -1,5 +1,8 @@
 from django import forms
-from .models import CourseSelection, UniversityPriority, AssessmentResult, Subject, CourseDuration
+from django.db.models import Q
+
+from .access import available_courses_for
+from .models import Course, CourseSelection, UniversityPriority, AssessmentResult, Subject, CourseDuration
 
 
 class CourseFilterForm(forms.Form):
@@ -22,6 +25,28 @@ class CourseSelectionForm(forms.ModelForm):
             "motivation": forms.Textarea(attrs={"rows": 6, "placeholder": "Почему ты выбрал этот курс?"}),
             'need_tutor': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
+
+
+class StaffCourseSelectionForm(CourseSelectionForm):
+    class Meta(CourseSelectionForm.Meta):
+        fields = ["course", "motivation", "need_tutor"]
+        labels = {"course": "Курс", "motivation": "Мотивация", "need_tutor": "Нужен куратор"}
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        courses = Course.objects.select_related("school")
+        allowed = available_courses_for(user, courses.filter(subject__is_olympiad=False))
+        self.fields["course"].queryset = courses.filter(
+            Q(pk__in=allowed) | Q(pk=self.instance.course_id)
+        )
+        self.fields["course"].error_messages["invalid_choice"] = "Этот курс недоступен участнику."
+
+    def clean_course(self):
+        course = self.cleaned_data["course"]
+        if CourseSelection.objects.filter(user=self.user, course=course).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Этот курс уже выбран участником.")
+        return course
 
 
 class UniversityPriorityForm(forms.ModelForm):
