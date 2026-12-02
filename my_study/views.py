@@ -1,6 +1,7 @@
 import logging
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
@@ -15,7 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from core.decorators import ensure_registration_gate
 from .access import available_courses_for, study_access_required
 from .forms import CourseFilterForm, CourseSelectionForm, UniversityPriorityForm, AssessmentResultForm
-from .models import School, Course, CourseSelection, UniversityPriority, AssessmentResult, Subject, ProgressTrackerFile
+from .models import School, Course, CourseSelection, CourseSelectionEvent, UniversityPriority, AssessmentResult, Subject, ProgressTrackerFile
 
 logger = logging.getLogger(__name__)
 
@@ -103,16 +104,13 @@ def select_course(request, course_id):
     if request.method == "POST":
         form = CourseSelectionForm(request.POST)
         if form.is_valid():
-            selection, created = CourseSelection.objects.get_or_create(
-                user=request.user, course=course,
-                defaults={"motivation": form.cleaned_data["motivation"],
-                          "need_tutor": form.cleaned_data["need_tutor"], }
-            )
-            if not created:
-                selection.motivation = form.cleaned_data["motivation"]
-                selection.need_tutor = form.cleaned_data["need_tutor"]
-                selection.save()
-            ensure_course_direction(request.user, course)
+            with transaction.atomic():
+                user = get_user_model().objects.select_for_update().get(pk=request.user.pk)
+                _, created = CourseSelection.objects.update_or_create(
+                    user=user, course=course, defaults=form.cleaned_data,
+                )
+                CourseSelectionEvent.record(user, request.user, None if created else course, course)
+                ensure_course_direction(user, course)
             messages.success(request, "Твой выбор сохранён.")
             return redirect("study:schools")
     else:
@@ -135,11 +133,14 @@ def unselect_course(request, course_id: int):
     course = get_object_or_404(Course, id=course_id)
     if request.user.user_info.status == "ALTERNATIVE" and not course.available_to_alternative:
         raise PermissionDenied
-    sel = CourseSelection.objects.filter(user=request.user, course=course).first()
-    if not sel:
-        messages.info(request, "Этот курс не был выбран.")
-        return redirect("study:schools")
-    sel.delete()
+    with transaction.atomic():
+        user = get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        sel = CourseSelection.objects.filter(user=user, course=course).first()
+        if not sel:
+            messages.info(request, "Этот курс не был выбран.")
+            return redirect("study:schools")
+        sel.delete()
+        CourseSelectionEvent.record(user, request.user, course, None)
     messages.success(request, "Курс удалён из выбранных.")
     return redirect("study:schools")
 

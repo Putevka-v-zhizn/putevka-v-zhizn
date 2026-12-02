@@ -1,6 +1,6 @@
 {% extends "staff_templates/base.html" %}
 
-{% block title %}Учёба участника — просмотр{% endblock %}
+{% block title %}Учёба участника{% endblock %}
 
 {% block content %}
     <div class="container py-4">
@@ -69,17 +69,21 @@
         <div class="card mb-4">
             <div class="card-header">Выбранные курсы</div>
             <div class="card-body">
+                {% if perms.my_study.change_courseselection %}
+                    <a class="btn btn-primary mb-3" href="{% url 'staff_course_selection_add' user_obj.pk %}">Добавить курс</a>
+                {% endif %}
                 {% if selections %}
                     <div class="table-responsive">
                         <table class="table align-middle">
                             <thead>
                             <tr>
-                                <th style="min-width:280px;">Курс</th>
+                                <th style="min-width:180px;">Курс</th>
                                 <th>Школа</th>
                                 <th>Предмет</th>
-                                <th style="min-width:320px;">Мотивация</th>
-                                <th style="min-width:320px;">Нужен куратор</th>
+                                <th style="min-width:160px;">Мотивация</th>
+                                <th>Нужен куратор</th>
                                 <th class="text-end" style="width:1%;">Добавлено</th>
+                                {% if perms.my_study.change_courseselection %}<th>Действия</th>{% endif %}
                             </tr>
                             </thead>
                             <tbody>
@@ -93,13 +97,19 @@
                                             </div>
                                         {% endif %}
                                     </td>
-                                    <td>{{ s.course.school.name }}{% if s.course.duration %}<div class="small text-muted">{{ s.course.duration.name }}</div>{% endif %}</td>
+                                    <td>{{ s.course.school.name }}</td>
                                     <td>{{ s.course.subject.name }}</td>
                                     <td class="text-break">{{ s.motivation|default:"—" }}</td>
-                                    <td>{{ s.need_tutor }}</td>
+                                    <td>{{ s.need_tutor|yesno:"Да,Нет" }}</td>
                                     <td class="text-end">
                                         <span class="small text-muted">{{ s.created_at|date:"d.m.Y H:i" }}</span>
                                     </td>
+                                    {% if perms.my_study.change_courseselection %}
+                                        <td>
+                                            <a href="{% url 'staff_course_selection_edit' user_obj.pk s.pk %}">Изменить</a>
+                                            <a href="{% url 'staff_course_selection_remove' user_obj.pk s.pk %}">Снять</a>
+                                        </td>
+                                    {% endif %}
                                 </tr>
                             {% endfor %}
                             </tbody>
@@ -107,6 +117,32 @@
                     </div>
                 {% else %}
                     <div class="text-muted">Нет выбранных курсов.</div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header">История выбора курсов</div>
+            <div class="card-body table-responsive">
+                {% if course_selection_events %}
+                    <table class="table align-middle">
+                        <thead>
+                            <tr><th>Дата и время</th><th>Автор</th><th>Действие</th><th>Прежний курс</th><th>Новый курс</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for event in course_selection_events %}
+                                <tr>
+                                    <td>{{ event.created_at|date:"d.m.Y H:i:s" }}</td>
+                                    <td>{{ event.actor_name }} ({{ event.by_staff|yesno:"сотрудник,участник" }})</td>
+                                    <td>{{ event.get_action_display }}</td>
+                                    <td>{{ event.previous_course|default:"—" }}</td>
+                                    <td>{{ event.new_course|default:"—" }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="text-muted mb-0">История пуста.</p>
                 {% endif %}
             </div>
         </div>
