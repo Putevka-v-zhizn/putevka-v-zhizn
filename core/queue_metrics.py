@@ -12,6 +12,7 @@ from core.health_views import query_postgresql
 
 # Match the eligibility rules in claim_next_task and claim_next_telegram_message,
 # including their different comparisons for an expiring lease.
+# Keep recent failures separate so PostgreSQL can use the partial timestamp indexes.
 SNAPSHOT_SQL = """
 WITH sample AS (
     SELECT %s AS sampled_at, %s AS window_start
@@ -22,11 +23,9 @@ ai AS (
         status = 'PROCESSING' AND locked_until < sampled_at AS expired,
         attempts < max_attempts AND (
             status IN ('PENDING', 'RETRY') OR (status = 'PROCESSING' AND locked_until < sampled_at)
-        ) AS ready,
-        status = 'FAILED' AND finished_at BETWEEN window_start AND sampled_at AS failed
+        ) AS ready
     FROM core_aitask CROSS JOIN sample
     WHERE status IN ('PENDING', 'RETRY', 'PROCESSING')
-        OR (status = 'FAILED' AND finished_at BETWEEN window_start AND sampled_at)
 ),
 telegram AS (
     SELECT
@@ -35,18 +34,22 @@ telegram AS (
         status IN ('PENDING', 'RETRY') AS pending,
         status = 'PENDING'
             OR (status = 'RETRY' AND (locked_until <= sampled_at OR locked_until IS NULL))
-            OR (status = 'PROCESSING' AND locked_until <= sampled_at) AS ready,
-        status = 'FAILED' AND failed_at BETWEEN window_start AND sampled_at AS failed
+            OR (status = 'PROCESSING' AND locked_until <= sampled_at) AS ready
     FROM core_telegrammessagetask CROSS JOIN sample
     WHERE status IN ('PENDING', 'RETRY', 'PROCESSING')
-        OR (status = 'FAILED' AND failed_at BETWEEN window_start AND sampled_at)
 )
 SELECT 'ai', COUNT(*) FILTER (WHERE ready), MIN(created_at) FILTER (WHERE ready),
-    COUNT(*) FILTER (WHERE expired), COUNT(*) FILTER (WHERE failed)
+    COUNT(*) FILTER (WHERE expired),
+    (SELECT COUNT(*) FROM core_aitask
+     WHERE status = 'FAILED'
+       AND finished_at BETWEEN (SELECT window_start FROM sample) AND (SELECT sampled_at FROM sample))
 FROM ai
 UNION ALL
 SELECT 'telegram', COUNT(*) FILTER (WHERE pending OR expired), MIN(created_at) FILTER (WHERE ready),
-    COUNT(*) FILTER (WHERE expired), COUNT(*) FILTER (WHERE failed)
+    COUNT(*) FILTER (WHERE expired),
+    (SELECT COUNT(*) FROM core_telegrammessagetask
+     WHERE status = 'FAILED'
+       AND failed_at BETWEEN (SELECT window_start FROM sample) AND (SELECT sampled_at FROM sample))
 FROM telegram
 """
 
