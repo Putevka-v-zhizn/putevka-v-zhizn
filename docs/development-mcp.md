@@ -304,6 +304,7 @@ Natasha распознаёт людей, географию и организа�
    ```bash
    sudo install -d -m 0700 /etc/putevka-mcp /etc/putevka-mcp/docker
    sudo install -d -m 0755 /opt/putevka-mcp
+   sudo install -d -m 0700 -o 10001 -g 10001 /opt/putevka-mcp/socket
    sudo install -m 0600 deploy/mcp/runtime.env.example /etc/putevka-mcp/runtime.env
    sudoedit /etc/putevka-mcp/runtime.env
    # Заполнить URL роли putevka_mcp_reader и независимый случайный HMAC-секрет.
@@ -357,6 +358,20 @@ Natasha распознаёт людей, географию и организа�
    позволяет проверить применённые ограничения. `ssh -T` должен запускать только
    MCP, попытка `ssh -N -L ...` — завершаться отказом на forwarding.
 
+6. Запустить общий контейнер и проверить SSH-мост. На хосте нужен `/usr/bin/python3`.
+
+   ```bash
+   sudo docker --config /etc/putevka-mcp/docker compose \
+     --project-name putevka-mcp \
+     --env-file /etc/putevka-mcp/runtime.env --env-file /etc/putevka-mcp/image.env \
+     -f /opt/putevka-mcp/docker-compose.mcp.yml \
+     up -d --no-deps --no-build development-mcp
+   sudo /usr/local/sbin/putevka-mcp-session --check
+   ```
+
+   SSH-команда передаёт запросы через закрытый Unix-сокет. Все SSH-сеансы используют
+   один контейнер и одну модель NER. На хосте нет опубликованного TCP-порта MCP.
+
 ## Автодеплой через GitHub Actions
 
 Добавлены два workflow:
@@ -381,11 +396,16 @@ Production deploy-пользователю нужен доступ к Docker и 
 Workflow не применяет миграции приложения и не меняет PostgreSQL-права;
 он публикует SQL синхронизации ACL отдельным artifact.
 
-Кандидат сначала проходит `smoke --sample-cases`; при провале используемый образ
-не переключается. Действующие stdio-сеансы продолжают работу со старым образом;
-для обновления нужно переподключить клиент. Предыдущие Compose, wrapper и
-`image.env` сохраняются с суффиксом `.previous`. Для отката восстановить все три
-файла и переподключиться; старые Docker images автоматически не удаляются.
+Кандидат сначала проходит `smoke --sample-cases`. Затем деплой запускает общий
+контейнер и проверяет MCP-рукопожатие через SSH-мост. При провале проверки деплой
+восстанавливает предыдущие Compose и `image.env` и перезапускает прежний общий
+сервис, если он существовал. Compose, wrapper и `image.env` сохраняются с
+суффиксом `.previous`. Для ручного отката остановить общий сервис, восстановить
+эти файлы и снова запустить его, если восстановленный Compose использует сокет.
+
+При первом переходе старые контейнеры `*-run-*` завершаются вместе со своими
+SSH-сеансами. Новые подключения сразу используют общий контейнер. При последующих
+обновлениях возможен краткий перерыв. Если MCP-клиент потерял сеанс, переподключить его.
 
 При изменении allowlist применить проверенный SQL из `grants --update` и выполнить
 MCP-деплой. Старые и новые сеансы проверяют точный набор прав: изменение ACL
