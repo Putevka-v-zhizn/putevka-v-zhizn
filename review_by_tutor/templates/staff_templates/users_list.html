@@ -1,7 +1,11 @@
 {% extends "staff_templates/base_without_sidebar.html" %}
-{% load form_extras %}
+{% load form_extras static %}
 
 {% block title %}Пользователи — модерация{% endblock %}
+
+{% block extra_head %}
+    <script src="{% static 'js/staff_users_return.js' %}" data-staff-users-list defer></script>
+{% endblock %}
 
 {% block content %}
     <div class="container py-4">
