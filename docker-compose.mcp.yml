@@ -1,15 +1,23 @@
-# Invoke with --env-file /etc/putevka-mcp/runtime.env. No app env file or volumes.
+# Invoke with --env-file /etc/putevka-mcp/runtime.env.
 services:
   development-mcp:
     image: ${MCP_IMAGE:-putevka-development-mcp:local}
     build:
       context: .
       dockerfile: deploy/mcp/Dockerfile
+    command: ["--serve-socket"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    volumes:
+      - type: bind
+        source: /opt/putevka-mcp/socket
+        target: /run/putevka-mcp
+        bind:
+          create_host_path: false
     environment:
       MCP_DATABASE_URL: ${MCP_DATABASE_URL:?Dedicated read-only database URL required}
       MCP_PROGRAMS: ${MCP_PROGRAMS:-main,nto,family_income}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:?Independent HMAC secret required}
-    stdin_open: true
     tty: false
     read_only: true
     user: "10001:10001"
