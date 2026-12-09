@@ -11,10 +11,7 @@ class ProgramSelectionMiddleware:
         return self.get_response(request)
 
     def process_view(self, request, view_func, view_args, view_kwargs):
-        user = request.user
-        if not user.is_authenticated or user.is_staff or user.is_superuser:
-            return None
-        if request.path == '/':
+        if request.path in ("/", "/healthz", "/readyz", "/metrics"):
             return None
         # Registration/authentication, staff and service endpoints retain their own gates.
         if request.path.startswith((
@@ -22,6 +19,9 @@ class ProgramSelectionMiddleware:
             "/static/", "/media/", "/before/", "/check-call-status/", "/redirect-registration/",
             "/change_phone_number/", "/return_telegram_connection/", "/telegram/",
         )):
+            return None
+        user = request.user
+        if not user.is_authenticated or user.is_staff or user.is_superuser:
             return None
         try:
             attempt = user.registrationpersonaldata

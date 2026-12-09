@@ -1,3 +1,4 @@
+from django import VERSION
 from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
@@ -9,6 +10,7 @@ class Subject(models.Model):
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=120, unique=True)
     is_top = models.BooleanField(default=False)
+    is_olympiad = models.BooleanField("Олимпиадный предмет", default=False)
 
     class Meta:
         ordering = ["name"]
@@ -29,12 +31,26 @@ class School(models.Model):
         return self.name
 
 
+class CourseDuration(models.Model):
+    name = models.CharField("Название", max_length=100, unique=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "Срок курса"
+        verbose_name_plural = "Сроки курсов"
+
+    def __str__(self):
+        return self.name
+
+
 class Course(models.Model):
     school = models.ForeignKey(School, on_delete=models.CASCADE, related_name="courses")
     title = models.CharField(max_length=200)
     subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="courses")
     description = models.TextField(blank=True)
     link = models.URLField(blank=True)
+    duration = models.ForeignKey(CourseDuration, verbose_name="Срок курса", null=True, blank=True,
+                                 on_delete=models.PROTECT, related_name="courses")
     available_to_alternative = models.BooleanField(
         "Доступен альтернативному треку",
         default=False,
@@ -51,7 +67,7 @@ class Course(models.Model):
 class CourseSelection(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="course_selections")
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="selections")
-    motivation = models.TextField(help_text="Почему вы выбрали этот курс/направление?")
+    motivation = models.TextField(help_text="Почему ты выбрал этот курс/направление?")
     need_tutor = models.BooleanField(default=False, help_text="Нужен куратор")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -61,6 +77,46 @@ class CourseSelection(models.Model):
 
     def __str__(self):
         return f"{self.user} → {self.course}"
+
+
+class CourseSelectionEvent(models.Model):
+    class Action(models.TextChoices):
+        ADDED = "added", "Добавление"
+        UPDATED = "updated", "Изменение"
+        REPLACED = "replaced", "Замена"
+        REMOVED = "removed", "Снятие"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="course_selection_events")
+    actor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    actor_name = models.CharField(max_length=255)
+    by_staff = models.BooleanField()
+    action = models.CharField(max_length=8, choices=Action.choices)
+    previous_course = models.CharField(max_length=403, blank=True)
+    new_course = models.CharField(max_length=403, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    @classmethod
+    def record(cls, user, actor, previous_course, new_course, *, by_staff=False):
+        if previous_course is None:
+            action = cls.Action.ADDED
+        elif new_course is None:
+            action = cls.Action.REMOVED
+        elif previous_course.pk != new_course.pk:
+            action = cls.Action.REPLACED
+        else:
+            action = cls.Action.UPDATED
+        cls.objects.create(
+            user=user,
+            actor=actor,
+            actor_name=actor.get_full_name() or actor.get_username(),
+            by_staff=by_staff,
+            action=action,
+            previous_course=str(previous_course) if previous_course else "",
+            new_course=str(new_course) if new_course else "",
+        )
 
 
 class UniversityPriority(models.Model):
@@ -135,3 +191,32 @@ class ProgressTrackerFile(models.Model):
 
     def __str__(self):
         return self.title or f"Трекер (обновлён: {self.updated_at:%d.%m.%Y})"
+
+
+class PreparationDirection(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="preparation_directions")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT)
+    not_started = models.BooleanField(default=False)
+    independently = models.BooleanField(default=False)
+    with_tutor_or_school = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Направление подготовки"
+        verbose_name_plural = "Направления подготовки"
+        ordering = ["subject__name"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "subject"], name="unique_preparation_subject"),
+            models.CheckConstraint(**{("condition" if VERSION >= (5, 1) else "check"): (models.Q(not_started=False) | models.Q(independently=False, with_tutor_or_school=False))}, name="preparation_methods_exclusive"),
+        ]
+
+    def __str__(self):
+        return f"{self.user} — {self.title}"
+
+    @property
+    def title(self):
+        return self.subject.name
+
+    @property
+    def has_answer(self):
+        return self.not_started or self.independently or self.with_tutor_or_school

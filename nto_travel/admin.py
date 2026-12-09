@@ -38,4 +38,3 @@ class NtoConsentRevisionAdmin(NtoManageAdmin):
     list_display = ("version", "published_at")
     def has_change_permission(self, request, obj=None):
         return False if obj else super().has_change_permission(request, obj)
-

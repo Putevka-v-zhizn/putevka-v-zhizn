@@ -63,8 +63,8 @@ test('search, add, reorder and remove keep priorities and destination in sync', 
     ui.click('Поднять: Искусственный интеллект');
     assert.equal(ui.hidden.value, '["2","1"]');
     assert.equal(ui.ids['nto-trip-city'].textContent, 'Москва');
-    assert.equal(ui.list.children[0].children[0].textContent, '1');
-    assert.equal(ui.list.children[1].children[0].textContent, '2');
+    assert.equal(ui.list.children[0].children[0].textContent, 'Приоритет 1');
+    assert.equal(ui.list.children[1].children[0].textContent, 'Приоритет 2');
     ui.click('Опустить: Искусственный интеллект');
     assert.equal(ui.hidden.value, '["1","2"]');
     ui.click('Удалить: Анализ данных');

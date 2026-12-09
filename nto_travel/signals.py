@@ -1,9 +1,13 @@
+from django.apps import apps as global_apps
 from django.contrib.auth.models import Group, Permission
 from django.contrib.contenttypes.models import ContentType
 
 
-def create_nto_groups(sender, apps, using, **kwargs):
-    application = apps.get_model("nto_travel", "NtoApplication")
+def create_nto_groups(sender, using, apps=global_apps, **kwargs):
+    try:
+        application = apps.get_model("nto_travel", "NtoApplication")
+    except LookupError:
+        return
     campaign = apps.get_model("nto_travel", "NtoCampaign")
     profile = apps.get_model("nto_travel", "NtoProfile")
     consent = apps.get_model("nto_travel", "NtoConsentRevision")

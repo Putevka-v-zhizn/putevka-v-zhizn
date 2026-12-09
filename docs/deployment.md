@@ -5,6 +5,8 @@ description: "GitHub Actions workflow, которые используются �
 
 # Деплой
 
+Закрытый MCP для разработки и его автодеплой описаны в [отдельной инструкции](development-mcp.md).
+
 В репозитории используются GitHub Actions для тестов, деплоя beta-сервера, QA-сервера, AI-worker и публикации документации.
 
 ## Тесты
@@ -16,6 +18,12 @@ Workflow:
 ```
 
 Workflow устанавливает Python-зависимости, запускает Django-тесты с coverage и загружает `coverage.xml` как artifact.
+
+## Production
+
+Workflow **Deploy Production** ждёт HTTP `200` от `/readyz`. Он обращается к опубликованному loopback-порту сервиса `web`, который возвращает `docker compose port web 8000`, и передаёт `PROD_HEALTHCHECK_HOST` как заголовок `Host`. Проверка готовности выполняет `SELECT 1` и при недоступном PostgreSQL возвращает `503 unavailable`. Публичный `/healthz` возвращает `200 ok` без обращения к базе.
+
+Перед выкладкой скопируй `deploy/production/nginx/putevka-internal-probes.conf` в `/etc/nginx/snippets/` и добавь `include /etc/nginx/snippets/putevka-internal-probes.conf;` в каждый публичный блок `server` сайта перед редиректами. Проверь конфигурацию через `nginx -t` и перечитай её через `systemctl reload nginx`. Через публичный Nginx `/readyz` и `/metrics` должны возвращать `404`.
 
 ## Beta-сервер
 
@@ -687,15 +695,11 @@ Workflow документации собирает сайт на Material for Mk
 
 ## Статистика запросов PostgreSQL в production
 
-Workflow **Deploy Production** включает `pg_stat_statements` через
-`deploy/postgres/postgresql.conf` и создаёт расширение в `POSTGRES_DB`
-после готовности базы. Команда создания расширения применяется и к существующему
-тому. При первом применении Compose пересоздаст контейнер PostgreSQL, поэтому
-запланируйте выкладку на окно обслуживания.
+`docker-compose.production.yml` подключает `deploy/postgres/postgresql.conf`.
+Workflow **Deploy Production** создаёт `pg_stat_statements` в `POSTGRES_DB`
+после готовности базы, в том числе при использовании существующего тома. При
+первом применении Compose пересоздаст контейнер PostgreSQL.
 
-Для последующих ручных операций с этим Compose-стеком используйте оба файла:
-`docker compose -f docker-compose.yml -f docker-compose.postgres-stats.yml`.
-
-В Netdata Cloud откройте **Live → Top Queries** на продовом узле. Для поиска
-запросов, которые читают блоки мимо буферного кэша PostgreSQL, выберите
-**Shared Blocks Read**. Статистика начинает накапливаться после включения расширения.
+В Netdata Cloud откройте **Live → Top Queries** на продовом узле после включения
+`functions.top_queries` у коллектора PostgreSQL. В **Shared Blocks Read**
+видны накопленные чтения блоков мимо буферного кэша PostgreSQL.
