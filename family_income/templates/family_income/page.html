@@ -179,25 +179,25 @@
 
     {% if editable %}
       <div class="modal fade" id="add-document-{{ section.category }}" tabindex="-1" aria-labelledby="add-document-title-{{ section.category }}" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
-          <form method="post" action="{% url 'family_income:add_document' section.category %}" enctype="multipart/form-data">
+        <div class="modal-dialog modal-dialog-scrollable">
+          <form class="modal-content" method="post" action="{% url 'family_income:add_document' section.category %}" enctype="multipart/form-data">
             {% csrf_token %}
             <div class="modal-header"><h2 class="modal-title fs-5" id="add-document-title-{{ section.category }}">{{ section.label }}</h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button></div>
             <div class="modal-body">
-              {% for error in section.form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+              {% for error in section.form.non_field_errors %}<div class="alert alert-danger" data-document-error>{{ error }}</div>{% endfor %}
               <p class="text-muted small">Файл обязателен: до 20 МБ, в формате PDF, DOC, TXT, JPG или PNG.</p>
               {% if section.category == 'income' %}<p class="text-muted small">Если в документе нет сумм, оставьте поля с доходом пустыми.</p>{% endif %}
               {% for field in section.form %}
                 <div class="mb-3">
                   <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
                   {{ field }}
-                  {% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}
+                  {% for error in field.errors %}<div class="text-danger small mt-1" data-document-error>{{ error }}</div>{% endfor %}
                 </div>
               {% endfor %}
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Отмена</button><button class="btn btn-primary">Загрузить документ</button></div>
           </form>
-        </div></div>
+        </div>
       </div>
     {% endif %}
   {% endfor %}
@@ -221,6 +221,14 @@
 {% endblock %}
 {% block extra_js %}
   {% if document_error_category %}
-    <script>document.addEventListener('DOMContentLoaded', function () { new bootstrap.Modal(document.getElementById('add-document-{{ document_error_category }}')).show(); });</script>
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        const modal = document.getElementById('add-document-{{ document_error_category|escapejs }}');
+        modal.addEventListener('shown.bs.modal', function () {
+          modal.querySelector('[data-document-error]')?.scrollIntoView({ block: 'nearest' });
+        }, { once: true });
+        new bootstrap.Modal(modal).show();
+      });
+    </script>
   {% endif %}
 {% endblock %}
