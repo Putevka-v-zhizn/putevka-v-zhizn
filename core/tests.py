@@ -172,8 +172,10 @@ class RegistrationFlowTests(IntegrationTestCase):
         self.assertTrue(attempt.phone_verified)
         self.assertEqual(attempt.current_step, "finish")
 
-        response = self.client.get(reverse("index"))
+        response = self.client.get(reverse("programs"))
         self.assertEqual(response.status_code, 200)
+        response = self.client.post(reverse("program_select"), {"program": "main"})
+        self.assertRedirects(response, reverse("apply"))
 
 
 class TelegramServiceTests(IntegrationTestCase):
@@ -1730,7 +1732,14 @@ class SubscriberFlowTests(TestCase):
         response = self.client.get(reverse("announce"))
         self.assertIn(response.status_code, {200, 302})
 
-        response = self.client.post(reverse("announce"), {"email": "USER@EXAMPLE.COM"})
+        response = self.client.post(
+            reverse("announce"),
+            {
+                "email": "USER@EXAMPLE.COM",
+                "personal_data_consent": "on",
+                "privacy_consent": "on",
+            },
+        )
         self.assertRedirects(response, reverse("thanks_subscribe"), fetch_redirect_response=False)
         self.assertTrue(EmailSubscriber.objects.filter(email="user@example.com").exists())
 
@@ -2767,6 +2776,9 @@ class DocumentAndStudyPageFlowTests(IntegrationTestCase):
         )
 
     def test_document_dashboard_upload_serve_delete_and_forbid_other_user(self):
+        cache_key = f"upload_rate_limit_{self.user.pk}"
+        cache.delete(cache_key)
+        self.addCleanup(cache.delete, cache_key)
         upload = SimpleUploadedFile("statement.txt", b"plain text body", content_type="text/plain")
         with patch("documents.forms.DocumentUploadForm.clean_file", return_value=upload):
             response = self.client.post(
