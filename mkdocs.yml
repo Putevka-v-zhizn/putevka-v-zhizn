@@ -34,10 +34,15 @@ plugins:
 markdown_extensions:
   - admonition
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.tabbed:
       alternate_style: true
   - tables
+  - attr_list
 
 nav:
   - Проект:
@@ -49,5 +54,6 @@ nav:
       - Закрытый MCP: development-mcp.md
       - Инструменты MCP: development-mcp-tools.md
       - Деплой: deployment.md
+      - Топология production: production-topology.md
 
 not_in_nav: backups.md
