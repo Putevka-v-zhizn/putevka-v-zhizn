@@ -22,7 +22,7 @@ class CaseTooLarge(Exception):
     pass
 
 
-class Reader:
+class CaseReader:
     def __init__(self, connection):
         self.connection = connection
         self.rows = 0
@@ -167,4 +167,4 @@ class Database:
                              options="-c default_transaction_read_only=on -c statement_timeout=10000 -c lock_timeout=2000") as connection:
             connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             audit_privileges(connection)
-            yield Reader(connection)
+            yield CaseReader(connection)
