@@ -32,10 +32,10 @@ class AttachDocumentsForm(forms.Form):
 
             self.fields['documents_to_attach'].label_from_instance = self._get_document_label
 
-    def _get_document_label(self, obj):
-        if obj.caption:
-            return f"{obj.caption} ({obj.user_file_name or 'файл без имени'})"
-        return obj.user_file_name or obj.file.name
+    def _get_document_label(self, file_object):
+        if file_object.caption:
+            return f"{file_object.caption} ({file_object.user_file_name or 'файл без имени'})"
+        return file_object.user_file_name or file_object.file.name
 
 class DocumentUploadForm(forms.ModelForm):
     class Meta:
