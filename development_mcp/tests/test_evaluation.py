@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from development_mcp.eval_dataset import digest, freeze, read_dataset
-from development_mcp.evaluation import Processor, compare
+from development_mcp.evaluation import EvaluationProcessor, compare
 from .sample_bundle import sample_bundle, token
 
 
@@ -55,7 +55,7 @@ class EvaluationTests(unittest.TestCase):
     def test_paired_metrics_and_report_do_not_contain_texts_or_outputs(self):
         base = Path(__file__).parents[1] / 'eval_examples'
         data = example_dataset()
-        report, outputs = compare(data, Processor(base / 'baseline.json'), Processor(base / 'candidate.json'))
+        report, outputs = compare(data, EvaluationProcessor(base / 'baseline.json'), EvaluationProcessor(base / 'candidate.json'))
         self.assertEqual(report['changed_samples'], 1)
         self.assertEqual(report['variants']['baseline']['metrics']['numeric_mae'], 1)
         self.assertEqual(report['variants']['candidate']['metrics']['numeric_mae'], 0)
@@ -73,7 +73,7 @@ class EvaluationTests(unittest.TestCase):
             stream = io.StringIO()
             from contextlib import redirect_stdout
             with redirect_stdout(stream):
-                report, outputs = compare(data, Processor(paths[0]), Processor(paths[1]), save_outputs=True)
+                report, outputs = compare(data, EvaluationProcessor(paths[0]), EvaluationProcessor(paths[1]), save_outputs=True)
             self.assertEqual(stream.getvalue(), '')
             self.assertEqual(report['variants']['candidate']['metrics']['errors'], 1)
             self.assertNotIn(data['examples'][0]['text'], json.dumps(report, ensure_ascii=False))
@@ -90,7 +90,7 @@ class EvaluationTests(unittest.TestCase):
             prompt = Path(directory) / 'prompt.md'
             prompt.write_text('Верни JSON с ключом score.', encoding='utf-8')
             path.write_text(json.dumps({'name': 'prompt', 'provider': 'openai', 'model': 'chosen-model', 'prompt_file': 'prompt.md'}), encoding='utf-8')
-            processor = Processor(path, client=client)
+            processor = EvaluationProcessor(path, client=client)
             value, usage = processor.run('Очищенный текст.')
             args = client.chat.completions.create.call_args.kwargs
             self.assertFalse(args['store'])
@@ -99,14 +99,14 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(value, '{"score":4}')
             old = processor.fingerprint
             prompt.write_text('Другой промпт.', encoding='utf-8')
-            self.assertNotEqual(Processor(path, client=client).fingerprint, old)
+            self.assertNotEqual(EvaluationProcessor(path, client=client).fingerprint, old)
 
     def test_missing_expected_null_is_not_counted_as_an_exact_match(self):
         data = example_dataset()
         data['examples'][0]['expected'] = {'missing': None}
         data['sha256'] = digest({key: value for key, value in data.items() if key != 'sha256'})
         base = Path(__file__).parents[1] / 'eval_examples'
-        report, _ = compare(data, Processor(base / 'baseline.json'), Processor(base / 'candidate.json'))
+        report, _ = compare(data, EvaluationProcessor(base / 'baseline.json'), EvaluationProcessor(base / 'candidate.json'))
         self.assertEqual(report['variants']['candidate']['metrics']['exact_fields'], 0)
         self.assertEqual(report['variants']['candidate']['metrics']['reference_coverage'], 0)
 

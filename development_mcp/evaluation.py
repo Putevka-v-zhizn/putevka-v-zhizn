@@ -40,7 +40,7 @@ def _lookup(output, path):
     return output
 
 
-class Processor:
+class EvaluationProcessor:
     def __init__(self, path, client=None):
         raw = path.read_bytes()
         if len(raw) > 100000:
@@ -87,7 +87,7 @@ class Processor:
             except (OSError, TypeError):
                 raise ValueError('callable_source_required') from None
         elif self.provider == 'builtin':
-            material['implementation'] = inspect.getsource(Processor.run)
+            material['implementation'] = inspect.getsource(EvaluationProcessor.run)
         self.fingerprint = digest(material)
 
     def run(self, text):
@@ -206,7 +206,7 @@ def main():
             raise ValueError('output_exists')
         data = read_dataset(args.dataset)
         with open(os.devnull, 'w') as silence, redirect_stdout(silence), redirect_stderr(silence):
-            baseline, candidate = Processor(args.baseline), Processor(args.candidate)
+            baseline, candidate = EvaluationProcessor(args.baseline), EvaluationProcessor(args.candidate)
         report, outputs = compare(data, baseline, candidate, bool(args.save_outputs))
         from .export import write_bundle
         if args.save_outputs:

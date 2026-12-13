@@ -125,7 +125,7 @@ class Collector:
         self.records = {}
         self.parts = {}
         self.pages = 0
-        self.characters = 0
+        self.character_count = 0
         self.done = False
         self.cursors = set()
 
@@ -159,7 +159,7 @@ class Collector:
                         raise BundleError('incomplete_text')
                     state[0] += len(value)
                     state[3].append(value)
-                    self.characters += len(value)
+                    self.character_count += len(value)
                     if state[0] == total:
                         text = ''.join(state[3])
                         record['fields'][name] = loads(text) if state[2] == 'json' else text
@@ -172,7 +172,7 @@ class Collector:
             except (KeyError, TypeError):
                 raise BundleError('invalid_export_item') from None
         cursor = page.get('next_cursor')
-        if self.characters > MAX_BYTES or len(self.records) > 500:
+        if self.character_count > MAX_BYTES or len(self.records) > 500:
             raise BundleError('bundle_too_large')
         if cursor:
             if not isinstance(cursor, str) or cursor in self.cursors:

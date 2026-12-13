@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 from copy import deepcopy
 
-from development_mcp.database import Reader
+from development_mcp.database import CaseReader
 from development_mcp.schema import PROGRAMS, case_filters, filter_path
 from development_mcp.selection import normalize_filters
 
@@ -16,7 +16,7 @@ class NoNER:
         return {token.casefold()}
 
 
-class MemoryReader(Reader):
+class MemoryReader(CaseReader):
     def __init__(self, data):
         super().__init__(None)
         self.data = data
