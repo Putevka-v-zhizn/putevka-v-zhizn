@@ -501,6 +501,21 @@ class NtoTravelTests(TestCase):
                 self.assertContains(response, 'type="text" name="income_per_member"')
                 self.assertContains(response, 'type="text" name="ticket_cost"')
 
+    def test_finance_shows_saved_first_priority_and_city(self):
+        select_program(self.user, "nto")
+        self.client.force_login(self.user)
+        finance = reverse("nto_travel:apply_step", args=[self.campaign.slug, "finance"])
+        personal = reverse("nto_travel:apply_step", args=[self.campaign.slug, "personal"])
+        self.assertNotContains(self.client.get(finance), "Первым приоритетом")
+        other = NtoProfile.objects.create(campaign=self.campaign, external_code="data", name="Анализ данных", final_city="Москва")
+        for first, second in [(other, self.profile), (self.profile, other)]:
+            page = self.client.post(personal, {"profile_order": json.dumps([first.pk, second.pk])}, follow=True)
+            self.assertRedirects(page, finance)
+            self.assertContains(page, f'профиль „<strong>{first.name}</strong>“')
+            self.assertContains(page, f'в городе <strong>{first.final_city}</strong>')
+            self.assertNotContains(page, second.name)
+        self.assertNotContains(self.client.get(personal), "Первым приоритетом")
+
     def test_three_profile_limit(self):
         app = self.filled_application()
         profiles = [self.profile] + [

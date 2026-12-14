@@ -78,7 +78,11 @@ def apply_step(request, slug, step):
         if ranking is not None:
             for field in ranking.fields.values():
                 field.disabled = True
+    first_profile = None
+    if step == "finance":
+        first_profile = app.ranked_profiles.select_related("profile").filter(rank=1).first()
     return render(request, "nto_travel/step.html", {
+        "first_profile": first_profile,
         "campaign": campaign, "application": app, "step": step, "form": form,
         "ranking": ranking, "editable": editable, "suppress_analytics": True,
         "sections": sections,
