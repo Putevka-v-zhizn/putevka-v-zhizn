@@ -43,7 +43,8 @@
     {% if step == 'personal' %}
       <div class="mb-3"><label class="form-label">Email</label><input class="form-control" value="{{ user.email }}" disabled></div>
       <h2 class="h5 mt-4">Профили НТО по приоритету</h2>
-      <p class="text-muted">Добавь профили, по которым участвуешь в финале, и расставь их по приоритету.</p>
+      <p class="mb-1">Добавь профили, по которым участвуешь в финале.</p>
+      <p class="text-muted" id="nto-profile-hint">Приоритет показывает, на какой профиль ты больше всего хочешь поехать. Поставь на первое место самый желанный профиль, на второе — следующий по предпочтению, на третье — ещё один вариант.</p>
       {% for error in ranking.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
       {% for error in ranking.profile_order.errors %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endfor %}
       <section id="nto-profile-picker" data-editable="{{ editable|yesno:'true,false' }}" class="mb-4">
@@ -51,7 +52,7 @@
         {{ ranking.picker_data|json_script:"nto-profile-data" }}
         {% if editable %}
           <label class="form-label" for="nto-profile-search">Найти профиль</label>
-          <input type="search" id="nto-profile-search" class="form-control" placeholder="Название профиля или город" aria-controls="nto-profile-results" autocomplete="off">
+          <input type="search" id="nto-profile-search" class="form-control" placeholder="Название профиля или город" aria-controls="nto-profile-results" aria-describedby="nto-profile-hint" autocomplete="off">
           <div id="nto-profile-results" class="list-group mt-2 mb-4" aria-label="Доступные профили"></div>
           <noscript><p class="text-muted">Для добавления и изменения порядка профилей включите JavaScript.</p></noscript>
         {% endif %}

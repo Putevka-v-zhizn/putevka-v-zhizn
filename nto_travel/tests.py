@@ -497,6 +497,8 @@ class NtoTravelTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['ranking'].selected_ids, [str(second.pk), str(self.profile.pk)])
         self.assertContains(response, 'nto-profile-search')
+        self.assertContains(response, 'Приоритет показывает, на какой профиль ты больше всего хочешь поехать.')
+        self.assertContains(response, 'aria-describedby="nto-profile-hint"')
         self.assertNotContains(response, 'id_rank_')
         self.assertEqual(list(app.ranked_profiles.values_list('profile_id', flat=True)), [self.profile.pk])
 
