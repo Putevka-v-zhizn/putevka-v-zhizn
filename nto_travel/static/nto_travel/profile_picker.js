@@ -4,6 +4,7 @@
     const data = JSON.parse(document.getElementById('nto-profile-data').textContent);
     const profiles = new Map(data.profiles.map(profile => [profile.id, profile]));
     const selected = data.selected.slice();
+    const answers = new Map(Object.entries(data.justifications || {}));
     const editable = picker.dataset.editable === 'true';
     const input = picker.querySelector('input[name="profile_order"]');
     const search = document.getElementById('nto-profile-search');
@@ -88,6 +89,22 @@
                     controls.append(button);
                 }
                 row.append(controls);
+            }
+            if (editable) {
+                const field = element('div', 'nto-profile-justification');
+                const ordinal = ['первого', 'второго', 'третьего'][index] || `${index + 1}-го`;
+                const label = element('label', 'form-label',
+                    `Почему ты выбрал(а) это направление в качестве ${ordinal} приоритета? Обоснуй свой выбор.`);
+                const answer = element('textarea', 'form-control');
+                answer.name = `justification_${id}`;
+                answer.id = label.htmlFor = `id_${answer.name}`;
+                answer.rows = 3;
+                answer.value = answers.get(id) || '';
+                answer.addEventListener('input', () => answers.set(id, answer.value));
+                field.append(label, answer);
+                row.append(field);
+            } else if (answers.get(id)) {
+                info.append(element('p', 'nto-profile-answer mb-0', answers.get(id)));
             }
             rows.push(row);
             if (focusId === id) focusTarget = focusButton || row;

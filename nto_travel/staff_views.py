@@ -118,8 +118,10 @@ def edit(request, slug, application_id):
                     setattr(app, key, forms[2].cleaned_data[key])
                 profiles = ranking.selected_profiles
                 profiles_changed = old_order != [profile.pk for profile in profiles]
-                if profiles_changed:
-                    save_ranked_profiles(app, profiles)
+                answers = ranking.justifications
+                answers_changed = answers != ranking.saved_justifications
+                if profiles_changed or answers_changed:
+                    save_ranked_profiles(app, profiles, answers)
                     for row in app.ranked_profiles.select_related("profile"):
                         row.name_snapshot, row.city_snapshot = previous.get(row.profile_id, (row.profile.name, row.profile.final_city))
                         row.save(update_fields=["name_snapshot", "city_snapshot"])
@@ -128,6 +130,8 @@ def edit(request, slug, application_id):
                 changed = [label for key, label in LABELS if before[key] != getattr(app, key)]
                 if profiles_changed:
                     changed.append("Профили по приоритету")
+                if answers_changed:
+                    changed.append("Обоснования выбора профилей")
                 if changed:
                     app.save()
                     NtoApplicationEvent.objects.create(application=app, actor=request.user, action="staff_edit", old_status=app.status, new_status=app.status, comment="Изменены поля: " + ", ".join(changed))

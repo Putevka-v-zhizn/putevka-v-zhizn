@@ -6,7 +6,7 @@
   {% include 'nto_travel/_completeness.html' %}
   <p>Статус: {{ application.get_status_display }}</p>
   <h2 class="h5">Профили</h2>
-  <ol>{% for row in ranked_profiles %}<li>{{ row.name_snapshot|default:row.profile.name }} — {{ row.city_snapshot|default:row.profile.final_city }}</li>{% empty %}<li>Не выбраны</li>{% endfor %}</ol>
+  {% include "nto_travel/_ranked_profiles.html" %}
   {% include "nto_travel/_answers.html" %}
   {% if editable %}
     <div class="d-flex flex-wrap gap-2 mb-3"><a class="btn btn-outline-secondary" href="{% url 'nto_travel:apply_step' application.campaign.slug 'personal' %}">Исправить участника и профили</a> <a class="btn btn-outline-secondary" href="{% url 'nto_travel:apply_step' application.campaign.slug 'finance' %}">Финансирование</a> <a class="btn btn-outline-secondary" href="{% url 'nto_travel:apply_step' application.campaign.slug 'motivation' %}">Мотивация</a></div>

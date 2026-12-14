@@ -4,6 +4,8 @@
     align-items: start;
     gap: .5rem .75rem;
 }
+.nto-profile-justification { grid-column: 1 / -1; }
+.nto-profile-answer { white-space: pre-wrap; }
 .nto-profile-info { overflow-wrap: anywhere; }
 .nto-profile-row > .badge { justify-self: start; white-space: nowrap; }
 .nto-profile-controls { display: flex; flex-wrap: wrap; gap: .375rem; }

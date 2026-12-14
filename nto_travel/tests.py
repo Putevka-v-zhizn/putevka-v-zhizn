@@ -126,7 +126,7 @@ class NtoTravelTests(TestCase):
         app.possible_payers = ["region", "parents"]
         app.phone = "+79031234567"
         app.save()
-        NtoApplicationProfile.objects.create(application=app, profile=self.profile, rank=1, name_snapshot="Сохранённый профиль", city_snapshot="Казань")
+        NtoApplicationProfile.objects.create(application=app, profile=self.profile, rank=1, name_snapshot="Сохранённый профиль", city_snapshot="Казань", justification="Люблю роботов")
         draft = create_application(self.other, self.campaign)
         url = reverse("nto_staff:export", args=[self.campaign.slug])
         book = load_workbook(BytesIO(self.client.get(url).content))
@@ -149,6 +149,7 @@ class NtoTravelTests(TestCase):
         self.assertEqual(registry['Первый профиль'].value, 'Сохранённый профиль')
         self.assertEqual(registry['Город финала'].value, 'Казань')
         answers = dict(zip([c.value for c in book['Ответы анкеты'][1]], book['Ответы анкеты'][2]))
+        self.assertEqual(answers['Обоснования выбора профилей'].value, '1. Сохранённый профиль\nЛюблю роботов')
         self.assertEqual(answers['Телефон'].value, app.phone)
         self.assertEqual(answers['Телефон'].data_type, 's')
         self.assertNotIn('ID пользователя', answers)
@@ -198,11 +199,16 @@ class NtoTravelTests(TestCase):
         self.assertNotIn('Готовность подтвердить доход', comment)
         self.assertEqual(self.client.post(url, payload).status_code, 302)
         self.assertEqual(app.events.filter(action='staff_edit').count(), 1)
+        payload[f'justification_{self.profile.pk}'] = 'Интерес к механике'
+        detail = self.client.post(url, payload, follow=True)
+        self.assertContains(detail, 'Интерес к механике')
+        self.assertEqual(app.ranked_profiles.get().justification, 'Интерес к механике')
+        self.assertEqual(app.events.filter(action='staff_edit').count(), 2)
         payload['finance-ticket_cost'] = '-1'
         self.assertEqual(self.client.post(url, payload).status_code, 200)
         app.refresh_from_db()
         self.assertEqual(app.ticket_cost, 12345)
-        self.assertEqual(app.events.filter(action='staff_edit').count(), 1)
+        self.assertEqual(app.events.filter(action='staff_edit').count(), 2)
 
     def test_word_questionnaire_fields_and_adult_condition(self):
         personal = PersonalForm()
@@ -282,8 +288,37 @@ class NtoTravelTests(TestCase):
         }.items():
             setattr(app, key, value)
         app.save()
-        NtoApplicationProfile.objects.get_or_create(application=app, profile=self.profile, defaults={"rank": 1})
+        NtoApplicationProfile.objects.get_or_create(application=app, profile=self.profile, defaults={"rank": 1, "justification": "Люблю роботов"})
         return app
+
+    def test_justification_required_for_each_profile_only_at_submission(self):
+        app = self.filled_application()
+        second = NtoProfile.objects.create(campaign=self.campaign, external_code="data", name="Анализ данных", final_city="Москва")
+        row = NtoApplicationProfile.objects.create(application=app, profile=second, rank=2, justification="  ")
+        with self.assertRaises(ValidationError) as error:
+            submit_application(app.pk, self.user, consent_confirmed=True)
+        self.assertIn("2", error.exception.message_dict["profiles"][0])
+        row.justification = "Изучаю статистику"
+        row.save()
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        self.assertEqual(submitted.ranked_profiles.get(rank=2).justification, row.justification)
+
+    def test_profile_answers_follow_ids_in_draft(self):
+        app = self.filled_application()
+        second = NtoProfile.objects.create(campaign=self.campaign, external_code="data", name="Анализ данных", final_city="Москва")
+        self.client.force_login(self.user)
+        url = reverse("nto_travel:apply_step", args=[self.campaign.slug, "personal"])
+        payload = {"profile_order": json.dumps([second.pk, self.profile.pk]),
+                   f"justification_{second.pk}": "Изучаю статистику"}
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        self.assertEqual(self.client.get(url).context["ranking"].picker_data["justifications"],
+                         {second.pk: "Изучаю статистику", self.profile.pk: "Люблю роботов"})
+        review = self.client.get(reverse("nto_travel:review", args=[self.campaign.slug]))
+        self.assertContains(review, "Изучаю статистику")
+        self.assertContains(review, "Люблю роботов")
+        payload["profile_order"] = json.dumps([self.profile.pk])
+        self.assertEqual(self.client.post(url, payload).status_code, 302)
+        self.assertEqual(app.ranked_profiles.get().justification, "Люблю роботов")
 
     def test_unique_draft_and_submission_snapshot_notification(self):
         app = self.filled_application()
@@ -478,7 +513,7 @@ class NtoTravelTests(TestCase):
                 self.assertFalse(form.is_valid())
         form = ProfileRankingForm({'profile_order': json.dumps([second.pk, self.profile.pk])}, campaign=self.campaign, application=app)
         self.assertTrue(form.is_valid(), form.errors)
-        save_ranked_profiles(app, form.selected_profiles)
+        save_ranked_profiles(app, form.selected_profiles, form.justifications)
         self.assertEqual(list(app.ranked_profiles.values_list('profile_id', 'rank')), [(second.pk, 1), (self.profile.pk, 2)])
         self.assertEqual(ProfileRankingForm(campaign=self.campaign, application=app).selected_ids, [str(second.pk), str(self.profile.pk)])
         empty = ProfileRankingForm({'profile_order': '[]'}, campaign=self.campaign, application=app)
@@ -493,9 +528,11 @@ class NtoTravelTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.post(reverse('nto_travel:apply_step', args=[self.campaign.slug, 'personal']), {
             'phone': 'invalid', 'profile_order': json.dumps([second.pk, self.profile.pk]),
+            f'justification_{second.pk}': 'Хочу анализировать данные',
         })
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context['ranking'].selected_ids, [str(second.pk), str(self.profile.pk)])
+        self.assertEqual(response.context['ranking'].picker_data['justifications'][second.pk], 'Хочу анализировать данные')
         self.assertContains(response, 'nto-profile-search')
         self.assertContains(response, 'Приоритет показывает, на какой профиль ты больше всего хочешь поехать.')
         self.assertContains(response, 'aria-describedby="nto-profile-hint"')

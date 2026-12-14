@@ -7,7 +7,7 @@
   {% if application.public_comment %}<div class="alert alert-secondary" style="white-space: pre-wrap">{{ application.public_comment }}</div>{% endif %}
   {% if editable %}<a class="btn btn-primary mb-3" href="{% url 'nto_travel:apply_step' application.campaign.slug 'personal' %}">Продолжить заполнение</a>{% endif %}
   <h2 class="h5">Выбранные профили</h2>
-  <ol>{% for row in ranked_profiles %}<li>{{ row.name_snapshot|default:row.profile.name }} — {{ row.city_snapshot|default:row.profile.final_city }}</li>{% endfor %}</ol>
+  {% include "nto_travel/_ranked_profiles.html" %}
   {% include "nto_travel/_answers.html" %}
 </div>
 {% endblock %}

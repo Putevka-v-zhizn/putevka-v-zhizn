@@ -58,7 +58,7 @@ def apply_step(request, slug, step):
                         setattr(obj, key, form.cleaned_data[key])
                 obj.save()
                 if ranking is not None:
-                    save_ranked_profiles(obj, ranking.selected_profiles)
+                    save_ranked_profiles(obj, ranking.selected_profiles, ranking.justifications)
                 messages.success(request, "Черновик сохранён.")
                 next_step = {"personal": "finance", "finance": "motivation", "motivation": None}[step]
                 return redirect("nto_travel:apply_step", slug=slug, step=next_step) if next_step else redirect("nto_travel:review", slug=slug)

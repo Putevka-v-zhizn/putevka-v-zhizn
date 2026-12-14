@@ -210,6 +210,7 @@ class NtoApplicationProfile(models.Model):
     application = models.ForeignKey(NtoApplication, on_delete=models.CASCADE, related_name="ranked_profiles")
     profile = models.ForeignKey(NtoProfile, on_delete=models.PROTECT)
     rank = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    justification = models.TextField(blank=True, default="")
     name_snapshot = models.CharField(max_length=255, blank=True)
     city_snapshot = models.CharField(max_length=255, blank=True)
 

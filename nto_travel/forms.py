@@ -112,7 +112,10 @@ class ProfileRankingForm(forms.Form):
 
     def __init__(self, *args, campaign, application=None, **kwargs):
         super().__init__(*args, **kwargs)
-        existing = list(application.ranked_profiles.order_by("rank").values_list("profile_id", flat=True)) if application and application.pk else []
+        existing = {}
+        if application and application.pk:
+            existing = dict(application.ranked_profiles.order_by("rank").values_list("profile_id", "justification"))
+        self.saved_justifications = existing
         self.profiles = list(NtoProfile.objects.filter(campaign=campaign).filter(
             Q(is_active=True) | Q(pk__in=existing)
         ).order_by("name"))
@@ -152,11 +155,18 @@ class ProfileRankingForm(forms.Form):
         return [self.profile_map[pk] for pk in self.selected_ids]
 
     @property
+    def justifications(self):
+        return {
+            int(pk): self.data.get(f"justification_{pk}", self.saved_justifications.get(int(pk), "")).strip()
+            for pk in self.selected_ids
+        }
+
+    @property
     def picker_data(self):
         return {"profiles": [
             {"id": str(profile.pk), "name": profile.name, "city": profile.final_city, "active": profile.is_active}
             for profile in self.profiles
-        ], "selected": self.selected_ids}
+        ], "selected": self.selected_ids, "justifications": self.justifications}
 
 
 class MoneyField(forms.DecimalField):

@@ -80,6 +80,24 @@ test('search, add, reorder and remove keep priorities and destination in sync', 
     assert.equal(ui.results.children[0].textContent, 'Ничего не найдено.');
 });
 
+test('answers stay with profiles while questions follow priorities', () => {
+    const ui = setup(true, ['1', '2']);
+    const field = index => ui.list.children[index].children.at(-1).children;
+    const [label, answer] = field(0);
+    assert.match(label.textContent, /первого приоритета/);
+    assert.equal(label.htmlFor, answer.id);
+    answer.value = 'Изучаю статистику';
+    answer.events.input();
+    ui.click('Опустить: Анализ данных');
+    assert.match(field(1)[0].textContent, /второго приоритета/);
+    assert.equal(field(1)[1].name, 'justification_1');
+    assert.equal(field(1)[1].value, answer.value);
+    assert.equal(field(0)[1].value, '');
+    ui.click('Удалить: Искусственный интеллект');
+    assert.equal(field(0)[1].value, answer.value);
+    assert.match(field(0)[0].textContent, /первого приоритета/);
+});
+
 test('read-only picker preserves order and offers no editing controls', () => {
     const ui = setup(false, ['2', '1']);
     assert.equal(ui.hidden.value, '["2","1"]');

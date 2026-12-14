@@ -35,7 +35,7 @@ def create_application(user, campaign):
     return application
 
 
-def save_ranked_profiles(application, profiles):
+def save_ranked_profiles(application, profiles, justifications):
     if len({p.pk for p in profiles}) != len(profiles):
         raise ValidationError("Профиль выбран повторно.")
     if any(p.campaign_id != application.campaign_id for p in profiles):
@@ -46,7 +46,7 @@ def save_ranked_profiles(application, profiles):
     with transaction.atomic():
         application.ranked_profiles.all().delete()
         NtoApplicationProfile.objects.bulk_create([
-            NtoApplicationProfile(application=application, profile=p, rank=i)
+            NtoApplicationProfile(application=application, profile=p, rank=i, justification=justifications[p.pk])
             for i, p in enumerate(profiles, 1)
         ])
 
@@ -85,6 +85,9 @@ def validate_submission(app):
     ranks = list(app.ranked_profiles.select_related("profile").order_by("rank"))
     require(bool(ranks) and [p.rank for p in ranks] == list(range(1, len(ranks) + 1)), "profiles", "Выберите профили и задайте приоритеты подряд с 1.")
     require(all(row.profile.campaign_id == app.campaign_id and row.profile.is_active for row in ranks), "profiles", "Выберите активные профили этого сезона.")
+    missing = [str(row.rank) for row in ranks if not row.justification.strip()]
+    if missing and "profiles" not in errors:
+        errors["profiles"] = "Обоснуй выбор профилей с приоритетами: " + ", ".join(missing) + "."
     require(app.previous_final is not None, "previous_final")
     if app.previous_final is True:
         require(_valid_list(app.previous_payers, PREVIOUS_PAYER_CHOICES, {"local", "unknown"}) and bool(app.previous_payers), "previous_payers")

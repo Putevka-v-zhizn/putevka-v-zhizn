@@ -34,7 +34,8 @@
     {% else %}<p>Не оценено.</p>{% endif %}
   </section>
   {% if perms.nto_travel.manage_nto_campaign %}<a class="btn btn-outline-primary mb-3" href="{% url 'nto_staff:edit' application.campaign.slug application.pk %}">Редактировать анкету</a>{% endif %}
-  <h2 class="h5">Профили</h2><ol>{% for row in ranked_profiles %}<li>{{ row.name_snapshot|default:row.profile.name }} — {{ row.city_snapshot|default:row.profile.final_city }}</li>{% endfor %}</ol>
+  <h2 class="h5">Профили</h2>
+  {% include "nto_travel/_ranked_profiles.html" %}
   {% include "nto_travel/_answers.html" %}
   <p class="small">Согласие: {{ application.consent_revision.version|default:"—" }} · {{ application.consent_accepted_at|date:"d.m.Y H:i" }}</p>
   {% if perms.nto_travel.review_nto_application %}

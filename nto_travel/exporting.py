@@ -28,6 +28,7 @@ REGISTRY = [
 ANSWERS = [
     ("pk", "Номер заявки"), ("full_name", "ФИО"), ("status", "Статус"),
     ("profiles", "Профили по приоритету"),
+    ("justifications", "Обоснования выбора профилей"),
 ] + [(key, label) for key, label in LABELS if key not in {"finalist_declared", "parent_contact_declared"}] + [
     ("public_comment", "Комментарий участнику"),
 ] + REVIEW_COLUMNS + [
@@ -63,6 +64,9 @@ def application_workbook(applications):
             "pk": app.pk, "full_name": " ".join(filter(None, [app.last_name, app.first_name, app.middle_name])),
             "status": app.get_status_display(), "first_profile": names[0] if names else "",
             "profiles": "\n".join(f"{row.rank}. {name} ({city})" for row, name, city in zip(ranks, names, cities)),
+            "justifications": "\n\n".join(
+                f"{row.rank}. {name}\n{row.justification}" for row, name in zip(ranks, names) if row.justification
+            ),
             "final_city": cities[0] if cities else app.final_city,
             "public_comment": app.public_comment,
         })
