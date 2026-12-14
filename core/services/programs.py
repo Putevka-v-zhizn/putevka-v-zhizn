@@ -57,6 +57,6 @@ def request_program(request, preferences):
 
 def is_main_program_path(path):
     return (
-        path.startswith(("/documents/", "/family-income/", "/study/", "/motivation/"))
+        path.startswith(("/main/", "/documents/", "/family-income/", "/study/", "/motivation/"))
         or (path.startswith("/form/") and not path.startswith("/form/personal-info/"))
     )

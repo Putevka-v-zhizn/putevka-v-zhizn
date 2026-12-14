@@ -13,6 +13,15 @@ from core.services.programs import get_program_preferences, select_program
 @login_required
 @ensure_registration_gate('protected')
 @require_GET
+def main_dashboard(request):
+    if request.user.is_staff or request.user.is_superuser:
+        return redirect('index')
+    return render(request, 'core/index.html')
+
+
+@login_required
+@ensure_registration_gate('protected')
+@require_GET
 def programs(request):
     if request.user.is_staff or request.user.is_superuser:
         return redirect('index')
@@ -49,4 +58,4 @@ def program_select(request):
     info, _ = UserInfo.objects.get_or_create(user=request.user)
     if info.status == 'CANDIDATE' and info.form_status == 'draft':
         return redirect('apply')
-    return redirect('index')
+    return redirect('main_dashboard')

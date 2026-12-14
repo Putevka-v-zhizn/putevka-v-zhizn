@@ -8,6 +8,7 @@ from .views_staff import StaffScholarDossierView, staff_scholar_action
 
 urlpatterns = [
     path('', views.index, name='index'),
+    path('main/', program_views.main_dashboard, name='main_dashboard'),
     path('programs/', program_views.programs, name='programs'),
     path('programs/select/', program_views.program_select, name='program_select'),
 

@@ -43,6 +43,17 @@ class ProgramSelectionTests(TestCase):
         self.client.login(username=self.user.username, password='ProgramTest2026!')
         self.assertContains(self.client.get(reverse('index')), 'Как это работает')
 
+    def test_return_from_nto_to_existing_main_account(self):
+        self.info.status = 'SCHOLAR'
+        self.info.save(update_fields=['status'])
+        select_program(self.user, 'main')
+        select_program(self.user, 'nto')
+        page = self.client.post(reverse('program_select'), {'program': 'main'}, follow=True)
+        self.assertRedirects(page, reverse('main_dashboard'))
+        self.assertContains(page, 'Возможности личного кабинета')
+        self.assertTemplateNotUsed(page, 'core/_program_cards.html')
+        self.assertTrue(page.context['show_program_navigation'])
+
     def test_connect_both_switch_and_deep_links_without_data_loss(self):
         self.assertRedirects(self.client.post(reverse('program_select'), {'program':'main'}), reverse('apply'))
         self.info.first_name = 'Сохранённое имя'
