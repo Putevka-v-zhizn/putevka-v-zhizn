@@ -6,7 +6,7 @@ from django import forms
 from django.db.models import Q
 
 from scholar_form.models import UserInfo
-from .models import NtoApplication, NtoCampaign, NtoProfile
+from .models import NtoApplication, NtoApplicationProfile, NtoCampaign, NtoProfile
 from .validators import normalize_phone
 
 
@@ -126,6 +126,8 @@ class ProfileRankingForm(forms.Form):
         if self.is_bound and "profile_order" not in self.data:
             raise forms.ValidationError("Обновите страницу и выберите профили заново.")
         values = self.cleaned_data.get("profile_order")
+        if isinstance(values, list) and len(values) > NtoApplicationProfile.MAX_PROFILES:
+            raise forms.ValidationError(NtoApplicationProfile.LIMIT_MESSAGE)
         if values is None:
             values = []
         if not isinstance(values, list) or len(values) > len(self.profiles) or any(type(value) not in (str, int) for value in values):
@@ -166,7 +168,8 @@ class ProfileRankingForm(forms.Form):
         return {"profiles": [
             {"id": str(profile.pk), "name": profile.name, "city": profile.final_city, "active": profile.is_active}
             for profile in self.profiles
-        ], "selected": self.selected_ids, "justifications": self.justifications}
+        ], "selected": self.selected_ids, "justifications": self.justifications,
+            "maxProfiles": NtoApplicationProfile.MAX_PROFILES}
 
 
 class MoneyField(forms.DecimalField):

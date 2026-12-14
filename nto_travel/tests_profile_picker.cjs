@@ -6,7 +6,7 @@ const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, 'static/nto_travel/profile_picker.js'), 'utf8');
 
 // Minimal DOM doubles exercise the real event handlers without a browser or dependencies.
-function setup(editable, selected = []) {
+function setup(editable, selected = [], extraProfiles = []) {
     let focused;
     const focusCalls = [];
     class Element {
@@ -25,12 +25,13 @@ function setup(editable, selected = []) {
         {id: '1', name: 'Анализ данных', city: 'Казань', active: true},
         {id: '2', name: 'Искусственный интеллект', city: 'Москва', active: true},
         {id: '3', name: 'Робототехника', city: 'Томск', active: false},
+        ...extraProfiles,
     ];
     const ids = Object.fromEntries(['nto-profile-picker', 'nto-profile-data', 'nto-profile-search', 'nto-profile-results', 'nto-profile-selected', 'nto-trip-city', 'nto-profile-multiple-cities', 'nto-profile-announcement'].map(id => [id, new Element('div')]));
     ids['nto-profile-picker'].dataset = {editable: String(editable)};
     const hidden = new Element('input');
     ids['nto-profile-picker'].querySelector = () => hidden;
-    ids['nto-profile-data'].textContent = JSON.stringify({profiles, selected});
+    ids['nto-profile-data'].textContent = JSON.stringify({profiles, selected, maxProfiles: 3});
     vm.runInNewContext(source, {document: {getElementById: id => ids[id], createElement: tag => new Element(tag)}});
     const list = ids['nto-profile-selected'];
     const results = ids['nto-profile-results'];
@@ -78,6 +79,24 @@ test('search, add, reorder and remove keep priorities and destination in sync', 
     ui.search.value = 'нет такого профиля';
     ui.search.events.input();
     assert.equal(ui.results.children[0].textContent, 'Ничего не найдено.');
+});
+
+test('third choice locks search until a priority is freed', () => {
+    const ui = setup(true, ['1', '2'], [
+        {id: '4', name: 'А', city: 'Томск', active: true},
+        {id: '5', name: 'Б', city: 'Москва', active: true},
+    ]);
+    const fourth = ui.results.children[1];
+    ui.click('Добавить: А — Томск');
+    assert.equal(ui.search.disabled, true);
+    assert.match(ui.results.children[0].textContent, /Все три приоритета заняты/);
+    fourth.click();
+    assert.equal(ui.hidden.value, '["1","2","4"]');
+    ui.click('Удалить: Анализ данных');
+    assert.equal(ui.search.disabled, false);
+    ui.click('Добавить: Б — Москва');
+    assert.equal(ui.hidden.value, '["2","4","5"]');
+    assert.equal(ui.search.disabled, true);
 });
 
 test('answers stay with profiles while questions follow priorities', () => {

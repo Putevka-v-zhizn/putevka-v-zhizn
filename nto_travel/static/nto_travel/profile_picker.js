@@ -23,22 +23,31 @@
 
     function renderResults() {
         if (!editable) return;
+        results.replaceChildren();
+        search.disabled = selected.length >= data.maxProfiles;
+        if (search.disabled) {
+            const message = element('p', 'text-muted mb-0',
+                'Все три приоритета заняты. Чтобы добавить другой профиль, удали один из выбранных.');
+            message.setAttribute('role', 'status');
+            results.append(message);
+            return;
+        }
         const query = search.value.trim().toLocaleLowerCase('ru');
         const available = data.profiles.filter(profile => profile.active && !selected.includes(profile.id));
         const matches = available.filter(profile => `${profile.name} ${profile.city}`.toLocaleLowerCase('ru').includes(query));
-        results.replaceChildren();
         for (const profile of matches.slice(0, 10)) {
             const button = element('button', 'list-group-item list-group-item-action nto-profile-result');
             button.type = 'button';
             button.setAttribute('aria-label', `Добавить: ${profile.name} — ${profile.city}`);
             button.append(element('span', 'd-block', profile.name), element('small', 'text-muted', profile.city));
             button.addEventListener('click', () => {
+                if (selected.length >= data.maxProfiles || selected.includes(profile.id)) return;
                 selected.push(profile.id);
                 search.value = '';
-                renderSelected();
+                renderSelected(selected.length === data.maxProfiles ? profile.id : undefined);
                 renderResults();
                 announcement.textContent = `Добавлен профиль «${profile.name}», приоритет ${selected.length}.`;
-                search.focus();
+                if (!search.disabled) search.focus();
             });
             results.append(button);
         }

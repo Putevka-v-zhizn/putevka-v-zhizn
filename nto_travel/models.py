@@ -207,6 +207,9 @@ class NtoApplicationRead(models.Model):
 
 
 class NtoApplicationProfile(models.Model):
+    MAX_PROFILES = 3
+    LIMIT_MESSAGE = "Можно выбрать не больше трёх профилей, по одному на каждый приоритет."
+
     application = models.ForeignKey(NtoApplication, on_delete=models.CASCADE, related_name="ranked_profiles")
     profile = models.ForeignKey(NtoProfile, on_delete=models.PROTECT)
     rank = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])

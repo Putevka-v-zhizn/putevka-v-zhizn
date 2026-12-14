@@ -36,6 +36,8 @@ def create_application(user, campaign):
 
 
 def save_ranked_profiles(application, profiles, justifications):
+    if len(profiles) > NtoApplicationProfile.MAX_PROFILES:
+        raise ValidationError(NtoApplicationProfile.LIMIT_MESSAGE)
     if len({p.pk for p in profiles}) != len(profiles):
         raise ValidationError("Профиль выбран повторно.")
     if any(p.campaign_id != application.campaign_id for p in profiles):
@@ -85,6 +87,7 @@ def validate_submission(app):
     ranks = list(app.ranked_profiles.select_related("profile").order_by("rank"))
     require(bool(ranks) and [p.rank for p in ranks] == list(range(1, len(ranks) + 1)), "profiles", "Выберите профили и задайте приоритеты подряд с 1.")
     require(all(row.profile.campaign_id == app.campaign_id and row.profile.is_active for row in ranks), "profiles", "Выберите активные профили этого сезона.")
+    require(len(ranks) <= NtoApplicationProfile.MAX_PROFILES, "profiles", NtoApplicationProfile.LIMIT_MESSAGE)
     missing = [str(row.rank) for row in ranks if not row.justification.strip()]
     if missing and "profiles" not in errors:
         errors["profiles"] = "Обоснуй выбор профилей с приоритетами: " + ", ".join(missing) + "."

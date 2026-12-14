@@ -501,6 +501,28 @@ class NtoTravelTests(TestCase):
                 self.assertContains(response, 'type="text" name="income_per_member"')
                 self.assertContains(response, 'type="text" name="ticket_cost"')
 
+    def test_three_profile_limit(self):
+        app = self.filled_application()
+        profiles = [self.profile] + [
+            NtoProfile.objects.create(campaign=self.campaign, external_code=str(i), name=str(i), final_city="Томск")
+            for i in range(2, 5)
+        ]
+        answers = {p.pk: "Интересно" for p in profiles}
+        self.client.force_login(self.user)
+        url = reverse("nto_travel:apply_step", args=[self.campaign.slug, "personal"])
+        ids = list(answers)
+        self.assertEqual(self.client.post(url, {"profile_order": json.dumps(ids[:3])}).status_code, 302)
+        response = self.client.post(url, {"profile_order": json.dumps(ids)})
+        self.assertContains(response, NtoApplicationProfile.LIMIT_MESSAGE)
+        self.assertEqual(response.context["ranking"].picker_data["maxProfiles"], 3)
+        with self.assertRaises(ValidationError):
+            save_ranked_profiles(app, profiles, answers)
+        self.assertEqual(list(app.ranked_profiles.values_list("profile_id", flat=True)), ids[:3])
+        NtoApplicationProfile.objects.create(application=app, profile=profiles[-1], rank=4)
+        with self.assertRaises(ValidationError) as error:
+            validate_submission(app)
+        self.assertIn(NtoApplicationProfile.LIMIT_MESSAGE, error.exception.message_dict["profiles"])
+
     def test_picker_order_schema_and_available_profiles(self):
         app = create_application(self.user, self.campaign)
         second = NtoProfile.objects.create(campaign=self.campaign, external_code='data', name='Анализ данных', final_city='Москва')

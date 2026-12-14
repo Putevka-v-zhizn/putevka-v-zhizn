@@ -43,7 +43,7 @@
     {% if step == 'personal' %}
       <div class="mb-3"><label class="form-label">Email</label><input class="form-control" value="{{ user.email }}" disabled></div>
       <h2 class="h5 mt-4">Профили НТО по приоритету</h2>
-      <p class="mb-1">Добавь профили, по которым участвуешь в финале.</p>
+      <p class="mb-1">Добавь до трёх профилей, по которым участвуешь в финале, по одному на каждый приоритет.</p>
       <p class="text-muted" id="nto-profile-hint">Приоритет показывает, на какой профиль ты больше всего хочешь поехать. Поставь на первое место самый желанный профиль, на второе — следующий по предпочтению, на третье — ещё один вариант.</p>
       {% for error in ranking.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
       {% for error in ranking.profile_order.errors %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endfor %}
