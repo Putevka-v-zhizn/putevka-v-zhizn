@@ -104,12 +104,23 @@
                 const ordinal = ['первого', 'второго', 'третьего'][index] || `${index + 1}-го`;
                 const label = element('label', 'form-label',
                     `Почему ты выбрал(а) это направление в качестве ${ordinal} приоритета? Обоснуй свой выбор.`);
+                const marker = element('span', 'text-danger', ' *');
+                marker.title = 'Обязательно для отправки';
+                label.append(marker);
                 const answer = element('textarea', 'form-control');
+                answer.setAttribute('aria-required', 'true');
                 answer.name = `justification_${id}`;
                 answer.id = label.htmlFor = `id_${answer.name}`;
                 answer.rows = 3;
                 answer.value = answers.get(id) || '';
-                answer.addEventListener('input', () => answers.set(id, answer.value));
+                function updateValidity() {
+                    answer.setAttribute('aria-invalid', String(!answer.value.trim()));
+                }
+                updateValidity();
+                answer.addEventListener('input', () => {
+                    answers.set(id, answer.value);
+                    updateValidity();
+                });
                 field.append(label, answer);
                 row.append(field);
             } else if (answers.get(id)) {

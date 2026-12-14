@@ -99,6 +99,24 @@ test('third choice locks search until a priority is freed', () => {
     assert.equal(ui.search.disabled, true);
 });
 
+test('justification remains required and highlights only blank answers', () => {
+    const ui = setup(true, ['1', '2']);
+    for (const row of ui.list.children) {
+        const [label, answer] = row.children.at(-1).children;
+        const marker = label.children[0];
+        assert.equal(marker.className, 'text-danger');
+        assert.equal(marker.textContent.trim(), '*');
+        assert.equal(marker.title, 'Обязательно для отправки');
+        assert.equal(answer.attributes['aria-invalid'], 'true');
+        for (const value of ['Ответ', '   ', '']) {
+            answer.value = value;
+            answer.events.input();
+            assert.equal(answer.attributes['aria-invalid'], String(!value.trim()));
+            assert.equal(answer.attributes['aria-required'], 'true');
+        }
+    }
+});
+
 test('answers stay with profiles while questions follow priorities', () => {
     const ui = setup(true, ['1', '2']);
     const field = index => ui.list.children[index].children.at(-1).children;
