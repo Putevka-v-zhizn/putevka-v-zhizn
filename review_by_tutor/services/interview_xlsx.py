@@ -428,11 +428,22 @@ def _value_for_c_label(label: str, values: dict[str, str], normalized_values: di
     if label_key in normalized_values:
         return normalized_values[label_key]
 
+    special_value_label = _special_c_value_label(label_key)
+    if special_value_label is not None:
+        return normalized_values.get(_label_key(special_value_label), "")
+
+    return _fuzzy_c_label_value(label, label_key, values)
+
+
+def _special_c_value_label(label_key: str) -> str | None:
     for markers, value_label in C_VALUE_MARKERS:
         marker_keys = tuple(_label_key(marker) for marker in markers)
         if all(marker in label_key for marker in marker_keys):
-            return normalized_values.get(_label_key(value_label), "")
+            return value_label
+    return None
 
+
+def _fuzzy_c_label_value(label: str, label_key: str, values: dict[str, str]) -> str:
     label_words = _label_words(label)
     if len(label_words) < 2:
         return ""
@@ -449,7 +460,8 @@ def _value_for_c_label(label: str, values: dict[str, str], normalized_values: di
         overlap = label_words & value_words
         if not overlap:
             continue
-        direct_match = _label_key(value_label) in label_key or label_key in _label_key(value_label)
+        value_key = _label_key(value_label)
+        direct_match = value_key in label_key or label_key in value_key
         if len(overlap) < 2 and not direct_match:
             continue
         if "работа" in label_words and "работа" not in value_words and not direct_match:
@@ -463,7 +475,6 @@ def _value_for_c_label(label: str, values: dict[str, str], normalized_values: di
             best_value = value_text
 
     return best_value if best_score >= 5 else ""
-    return ""
 
 
 def _find_row_by_markers(ws, markers: tuple[str, ...], columns=("B", "C", "D", "H")) -> int | None:
