@@ -36,30 +36,21 @@ class DjangoAiClient:
         return response.json().get("task")
 
     def heartbeat(self, task_id: str, lease_seconds: int):
-        started = time.monotonic()
-        response = self.client.post(
-            self._url(f"/internal/ai/tasks/{task_id}/heartbeat/"),
-            json={"worker_id": self.worker_id, "lease_seconds": lease_seconds},
-        )
-        self._log_response("heartbeat", response, started, task_id=task_id)
-        response.raise_for_status()
+        self._post_task_action(task_id, "heartbeat", {"lease_seconds": lease_seconds})
 
     def complete(self, task_id: str, result: dict):
-        started = time.monotonic()
-        response = self.client.post(
-            self._url(f"/internal/ai/tasks/{task_id}/complete/"),
-            json={"worker_id": self.worker_id, "result": result},
-        )
-        self._log_response("complete", response, started, task_id=task_id)
-        response.raise_for_status()
+        self._post_task_action(task_id, "complete", {"result": result})
 
     def fail(self, task_id: str, error: str, retryable: bool = True):
+        self._post_task_action(task_id, "fail", {"error": error, "retryable": retryable})
+
+    def _post_task_action(self, task_id: str, action: str, payload: dict) -> None:
         started = time.monotonic()
         response = self.client.post(
-            self._url(f"/internal/ai/tasks/{task_id}/fail/"),
-            json={"worker_id": self.worker_id, "error": error, "retryable": retryable},
+            self._url(f"/internal/ai/tasks/{task_id}/{action}/"),
+            json={"worker_id": self.worker_id, **payload},
         )
-        self._log_response("fail", response, started, task_id=task_id)
+        self._log_response(action, response, started, task_id=task_id)
         response.raise_for_status()
 
     def download(self, url: str, target_path: str):
