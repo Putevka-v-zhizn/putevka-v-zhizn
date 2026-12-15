@@ -17,7 +17,7 @@ from . import RULES_VERSION
 from .database import AccessDenied, CaseTooLarge
 from .redaction import Cleaner, RedactionError
 from .schema import PROGRAMS, TABLES, case_filters, registry_version, validate_registry
-from .selection import InvalidFilters, normalize_filters
+from .selection import CaseListQuery, InvalidFilters, normalize_filters
 
 MAX_TEXT = 10_000
 PAGE_CHARACTERS = 40_000
@@ -168,8 +168,9 @@ class Service:
             offset = payload.get("offset")
             if type(offset) is not int or offset < 0:
                 raise InvalidRequest()
+        selection = CaseListQuery(program=program, status=status, filters=filters, offset=offset, limit=limit + 1)
         with self.database.read() as reader:
-            rows = reader.list_roots(program, status, offset, limit + 1, filters=filters)
+            rows = reader.list_roots_for_query(selection)
             items = [{"case_id": self.opaque_id(program, row["id"]), "program": program,
                       "status": row[PROGRAMS[program][1]] if row[PROGRAMS[program][1]] in PROGRAMS[program][2] else "unknown",
                       "features": safe_features(program, row)}

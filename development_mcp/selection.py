@@ -1,6 +1,7 @@
 """Compile only declared case features; no text or user SQL leaves PostgreSQL."""
 
 import math
+from dataclasses import dataclass
 
 from psycopg import sql
 
@@ -9,6 +10,15 @@ from .schema import PROGRAMS, case_filters, filter_path
 
 class InvalidFilters(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class CaseListQuery:
+    program: str
+    status: str | None
+    filters: dict
+    offset: int
+    limit: int
 
 
 def normalize_filters(program, filters):
@@ -83,18 +93,18 @@ def metric_sql(program, table, definition):
     return sql.SQL("(SELECT {} FROM {} WHERE {})").format(value, joins, correlation)
 
 
-def list_query(program, status, filters, offset, limit):
-    table, status_column, _ = PROGRAMS[program]
-    available = case_filters(program)
-    metrics = {name: metric_sql(program, target, definition) for name, (target, definition) in available.items()}
+def list_query(selection: CaseListQuery):
+    table, status_column, _ = PROGRAMS[selection.program]
+    available = case_filters(selection.program)
+    metrics = {name: metric_sql(selection.program, target, definition) for name, (target, definition) in available.items()}
     columns = [sql.SQL('r.id'), sql.SQL('r.{}').format(sql.Identifier(status_column))]
     columns += [sql.SQL("{} AS {}").format(expression, sql.Identifier("feature_" + name)) for name, expression in metrics.items()]
     query = sql.SQL("SELECT {} FROM public.{} AS r").format(sql.SQL(", ").join(columns), sql.Identifier(table))
     conditions, params = [], []
-    if status is not None:
+    if selection.status is not None:
         conditions.append(sql.SQL("r.{} = %s").format(sql.Identifier(status_column)))
-        params.append(status)
-    for name, value in filters.items():
+        params.append(selection.status)
+    for name, value in selection.filters.items():
         expression = metrics[name]
         definition = available[name][1]
         if definition.kind == "choice":
@@ -111,4 +121,4 @@ def list_query(program, status, filters, offset, limit):
     if conditions:
         query += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
     query += sql.SQL(" ORDER BY r.id LIMIT %s OFFSET %s")
-    return query, params + [limit, offset]
+    return query, params + [selection.limit, selection.offset]

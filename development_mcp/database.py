@@ -8,6 +8,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from .schema import PROGRAMS, TABLES
+from .selection import CaseListQuery, list_query, normalize_filters
 
 ROLE = "putevka_mcp_reader"
 MAX_ROWS = 500
@@ -68,8 +69,11 @@ class CaseReader:
         return [(table, row) for row in rows]
 
     def list_roots(self, program, status, offset, limit, filters=None):
-        from .selection import list_query, normalize_filters
-        query, params = list_query(program, status, normalize_filters(program, filters), offset, limit)
+        selection = CaseListQuery(program, status, normalize_filters(program, filters), offset, limit)
+        return self.list_roots_for_query(selection)
+
+    def list_roots_for_query(self, selection: CaseListQuery):
+        query, params = list_query(selection)
         return self.connection.execute(query, params).fetchall()
 
     def root_ids(self, program):
