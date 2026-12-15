@@ -7,7 +7,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 
@@ -22,6 +22,7 @@ from review_by_tutor.models import Interview, InterviewResult, InterviewTemplate
 from review_by_tutor.services.interview_xlsx import (
     _build_application_values,
     _label_key,
+    _value_for_c_label,
     build_prefilled_interview_xlsx,
     import_interview_result_xlsx,
 )
@@ -29,6 +30,30 @@ from scholar_form.models import ScholarVideo, UserInfo, UserPersonalData
 from scholar_form.forms import FamilyForm
 
 TEMP_MEDIA_ROOT = tempfile.mkdtemp()
+
+
+class InterviewXlsxLabelMatchingTests(SimpleTestCase):
+    def test_quoted_label_is_ignored_even_with_an_exact_match(self):
+        label = '"тип школы"'
+        self.assertEqual(_value_for_c_label(label, {}, {_label_key(label): "школа"}), "")
+
+    def test_exact_match_takes_priority_even_when_its_value_is_empty(self):
+        label = "Тип школы"
+        normalized = {
+            _label_key(label): "",
+            _label_key("Наименование и номер школы"): "Школа № 1",
+        }
+        self.assertEqual(_value_for_c_label(label, {}, normalized), "")
+
+    def test_first_special_rule_stops_search_even_when_its_value_is_missing(self):
+        label = "Тип школы и как далеко школа"
+        values = {label: "нечёткое совпадение"}
+        normalized = {_label_key("Город_область_регион"): "Томск"}
+        self.assertEqual(_value_for_c_label(label, values, normalized), "")
+
+    def test_fuzzy_search_keeps_first_match_on_equal_scores(self):
+        values = {"Город проживания!": "Томск", "Город проживания?": "Северск"}
+        self.assertEqual(_value_for_c_label("Город проживания", values, {}), "Томск")
 
 
 class StaffPreparationMethodsTests(TestCase):
