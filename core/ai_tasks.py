@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import tempfile
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
@@ -142,7 +143,7 @@ def enqueue_interview_transcription(interview) -> AiTask | None:
     if interview.transcript_status == "DONE":
         logger.debug("Skipped interview transcription enqueue interview_id=%s reason=already_done", interview.pk)
         return None
-    token = make_file_token("review_by_tutor", "interview", interview.pk, "video")
+    token = AiFileReference("review_by_tutor", "interview", interview.pk, "video").to_token()
     source_version = (
         getattr(interview, "video_yandex_disk_path", "")
         or getattr(interview, "video_yandex_disk_url", "")
@@ -166,7 +167,7 @@ def enqueue_scholar_video_transcription(video) -> AiTask | None:
             getattr(video, "transcript_status", None),
         )
         return None
-    token = make_file_token("scholar_form", "scholarvideo", video.pk, "file")
+    token = AiFileReference("scholar_form", "scholarvideo", video.pk, "file").to_token()
     return create_ai_task(
         AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION,
         video,
@@ -484,8 +485,26 @@ def apply_answers_to_result(result_obj, fields: list[models.Field], answers: dic
     return update_fields
 
 
+@dataclass(frozen=True)
+class AiFileReference:
+    app_label: str
+    model_name: str
+    object_id: int
+    field_name: str
+
+    def to_token(self) -> str:
+        # Existing file URLs use a signed JSON array in this order.
+        payload = [self.app_label, self.model_name, self.object_id, self.field_name]
+        return TimestampSigner(salt="ai-file").sign(json.dumps(payload))
+
+    @classmethod
+    def from_token(cls, token: str) -> "AiFileReference":
+        raw = TimestampSigner(salt="ai-file").unsign(token, max_age=FILE_TOKEN_MAX_AGE)
+        return cls(*json.loads(raw))
+
+
 def make_file_token(app_label: str, model_name: str, object_id: int, field_name: str) -> str:
-    return TimestampSigner(salt="ai-file").sign(json.dumps([app_label, model_name, object_id, field_name]))
+    return AiFileReference(app_label, model_name, object_id, field_name).to_token()
 
 
 def _scholar_video_yandex_source(obj, field_name: str) -> tuple[str, str]:
@@ -509,18 +528,17 @@ def _interview_yandex_source(obj, field_name: str) -> tuple[str, str, str]:
 
 def open_file_from_token(token: str):
     try:
-        raw = TimestampSigner(salt="ai-file").unsign(token, max_age=FILE_TOKEN_MAX_AGE)
-        app_label, model_name, object_id, field_name = json.loads(raw)
+        reference = AiFileReference.from_token(token)
     except (BadSignature, ValueError, TypeError):
         raise Http404("File token is invalid")
-    model = apps.get_model(app_label, model_name)
-    obj = model.objects.get(pk=object_id)
+    model = apps.get_model(reference.app_label, reference.model_name)
+    obj = model.objects.get(pk=reference.object_id)
 
-    if app_label == "review_by_tutor" and model_name == "interview":
+    if reference.app_label == "review_by_tutor" and reference.model_name == "interview":
         from scholar_form.services.yandex_disk import get_public_download_url, download_file_from_yandex_disk
         import requests
 
-        source_kind, source_ref, filename = _interview_yandex_source(obj, field_name)
+        source_kind, source_ref, filename = _interview_yandex_source(obj, reference.field_name)
         if source_kind:
             suffix = "." + filename.rsplit(".", 1)[-1] if "." in filename else ".media"
             tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
@@ -539,25 +557,34 @@ def open_file_from_token(token: str):
                     for chunk in response.iter_content(chunk_size=1024 * 1024):
                         if chunk:
                             out.write(chunk)
-            logger.info("Opened AI interview file from Yandex Disk source=%s.%s:%s filename=%s", app_label, model_name, object_id, filename)
+            logger.info(
+                "Opened AI interview file from Yandex Disk source=%s.%s:%s filename=%s",
+                reference.app_label, reference.model_name, reference.object_id, filename,
+            )
             return open(tmp.name, "rb"), filename, tmp.name
 
-    if app_label == "scholar_form" and model_name == "scholarvideo":
+    if reference.app_label == "scholar_form" and reference.model_name == "scholarvideo":
         from scholar_form.services.yandex_disk import download_file_from_yandex_disk
 
-        disk_path, filename = _scholar_video_yandex_source(obj, field_name)
+        disk_path, filename = _scholar_video_yandex_source(obj, reference.field_name)
         if disk_path:
             suffix = "." + filename.rsplit(".", 1)[-1] if "." in filename else ".media"
             tmp = tempfile.NamedTemporaryFile(suffix=suffix, delete=False)
             tmp.close()
             download_file_from_yandex_disk(disk_path, tmp.name, log_context={"user_id": obj.user_id})
-            logger.info("Opened AI file from Yandex Disk source=%s.%s:%s field=%s filename=%s", app_label, model_name, object_id, field_name, filename)
+            logger.info(
+                "Opened AI file from Yandex Disk source=%s.%s:%s field=%s filename=%s",
+                reference.app_label, reference.model_name, reference.object_id, reference.field_name, filename,
+            )
             return open(tmp.name, "rb"), filename, tmp.name
 
-    file_field = getattr(obj, field_name)
+    file_field = getattr(obj, reference.field_name)
     if not file_field:
         raise Http404("File is missing")
-    logger.info("Opened AI file source=%s.%s:%s field=%s filename=%s", app_label, model_name, object_id, field_name, file_field.name)
+    logger.info(
+        "Opened AI file source=%s.%s:%s field=%s filename=%s",
+        reference.app_label, reference.model_name, reference.object_id, reference.field_name, file_field.name,
+    )
     return file_field.open("rb"), file_field.name.rsplit("/", 1)[-1], None
 
 
