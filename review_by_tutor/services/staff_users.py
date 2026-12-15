@@ -20,30 +20,7 @@ User = get_user_model()
 
 
 def build_staff_users_queryset(request):
-    q = (request.GET.get("q") or "").strip()
-
-    show_staff = (request.GET.get("show_staff") or "").strip()
-    registration_confirmed = (request.GET.get("registration_confirmed", "1") or "").strip()
-
-    school = (request.GET.get("school") or "").strip()
-    course = (request.GET.get("course") or "").strip()
-
-    form_status = (request.GET.get("form_status") or "").strip()
-    participant_status = (request.GET.get("participant_status") or "").strip()
-    family_income_status = (request.GET.get("family_income_status") or "").strip()
-
-    profiles_selected = [x.strip() for x in request.GET.getlist("profile") if x.strip()]
-    grades_selected = [x.strip() for x in request.GET.getlist("grade_group") if x.strip()]
-
-    curator_need = (request.GET.get("curator_need") or "").strip()
-    step = (request.GET.get("step") or "").strip()
-    test_deadline = (request.GET.get("test_deadline") or "").strip()
-    letter_status = (request.GET.get("letter_status") or "").strip()
-    favorite_letter = (request.GET.get("favorite_letter") or "").strip()
-
-    sort = (request.GET.get("sort") or "-date_joined").strip()
-    sort_fields = [s.strip() for s in sort.split(",") if s.strip()]
-
+    filters = get_staff_users_filters(request)
     qs = (
         User.objects
         .all()
@@ -58,6 +35,22 @@ def build_staff_users_queryset(request):
             "test_assignments",
         )
     )
+
+    qs = _filter_staff_profiles(qs, filters)
+    qs = _search_staff_users(qs, filters["q"])
+    qs = _filter_staff_selection(qs, filters)
+    qs = _annotate_staff_users(qs)
+    qs = _filter_staff_test_deadline(qs, filters["test_deadline"])
+    return _sort_staff_users(qs, filters["sort"])
+
+
+def _filter_staff_profiles(qs, filters):
+    show_staff = filters["show_staff"]
+    registration_confirmed = filters["registration_confirmed"]
+    profiles_selected = filters["profiles_selected"]
+    form_status = filters["form_status"]
+    participant_status = filters["participant_status"]
+    family_income_status = filters["family_income_status"]
 
     if show_staff != "1":
         qs = qs.filter(is_staff=False)
@@ -109,36 +102,50 @@ def build_staff_users_queryset(request):
         qs = qs.filter(
             Q(user_info__isnull=True) | ~Q(user_info__status="FINAL STAGE")
         )
+    return qs
 
-    if q:
-        matches = (
-            Q(username__icontains=q) |
-            Q(email__icontains=q) |
-            Q(first_name__icontains=q) |
-            Q(last_name__icontains=q) |
-            Q(user_info__phone__icontains=q) |
-            Q(registrationpersonaldata__phone__icontains=q) |
-            Q(user_info__region__icontains=q)
-        )
-        name_parts = q.split()
-        if len(name_parts) > 1:
-            name_matches = Q()
-            for part in name_parts:
-                name_matches &= Q(first_name__icontains=part) | Q(last_name__icontains=part)
-            matches |= name_matches
 
-        if re.fullmatch(r"[0-9+() .\-]+", q):
-            digits = re.sub(r"[^0-9]", "", q)
-            if digits:
-                profile_phone = F("user_info__phone")
-                registration_phone = F("registrationpersonaldata__phone")
-                for separator in "+() .-":
-                    profile_phone = Replace(profile_phone, Value(separator), Value(""))
-                    registration_phone = Replace(registration_phone, Value(separator), Value(""))
-                qs = qs.alias(search_profile_phone=profile_phone, search_registration_phone=registration_phone)
-                matches |= Q(search_profile_phone__contains=digits) | Q(search_registration_phone__contains=digits)
+def _search_staff_users(qs, q):
+    if not q:
+        return qs
+    matches = (
+        Q(username__icontains=q) |
+        Q(email__icontains=q) |
+        Q(first_name__icontains=q) |
+        Q(last_name__icontains=q) |
+        Q(user_info__phone__icontains=q) |
+        Q(registrationpersonaldata__phone__icontains=q) |
+        Q(user_info__region__icontains=q)
+    )
+    name_parts = q.split()
+    if len(name_parts) > 1:
+        name_matches = Q()
+        for part in name_parts:
+            name_matches &= Q(first_name__icontains=part) | Q(last_name__icontains=part)
+        matches |= name_matches
 
-        qs = qs.filter(matches)
+    if re.fullmatch(r"[0-9+() .\-]+", q):
+        digits = re.sub(r"[^0-9]", "", q)
+        if digits:
+            profile_phone = F("user_info__phone")
+            registration_phone = F("registrationpersonaldata__phone")
+            for separator in "+() .-":
+                profile_phone = Replace(profile_phone, Value(separator), Value(""))
+                registration_phone = Replace(registration_phone, Value(separator), Value(""))
+            qs = qs.alias(search_profile_phone=profile_phone, search_registration_phone=registration_phone)
+            matches |= Q(search_profile_phone__contains=digits) | Q(search_registration_phone__contains=digits)
+
+    return qs.filter(matches)
+
+
+def _filter_staff_selection(qs, filters):
+    school = filters["school"]
+    course = filters["course"]
+    curator_need = filters["curator_need"]
+    step = filters["step"]
+    letter_status = filters["letter_status"]
+    favorite_letter = filters["favorite_letter"]
+    grades_selected = filters["grades_selected"]
 
     if school:
         qs = qs.filter(course_selections__course__school_id=school)
@@ -179,7 +186,10 @@ def build_staff_users_queryset(request):
             )
 
         qs = qs.filter(grade_q)
+    return qs
 
+
+def _annotate_staff_users(qs):
     letter_status_sq = Subquery(
         MotivationLetter.objects
         .filter(user_id=OuterRef("pk"))
@@ -331,7 +341,7 @@ def build_staff_users_queryset(request):
         output_field=IntegerField(),
     )
 
-    qs = qs.annotate(
+    return qs.annotate(
         docs_total=Count(
             "documents",
             filter=Q(documents__is_deleted=False)
@@ -367,6 +377,8 @@ def build_staff_users_queryset(request):
         family_income_status_order=family_income_status_order,
     )
 
+
+def _filter_staff_test_deadline(qs, test_deadline):
     if test_deadline == "overdue":
         qs = qs.filter(has_overdue_test=True)
     elif test_deadline == "due_soon":
@@ -379,7 +391,11 @@ def build_staff_users_queryset(request):
         qs = qs.filter(has_completed_test=True)
     elif test_deadline == "active":
         qs = qs.filter(has_active_test=True)
+    return qs
 
+
+def _sort_staff_users(qs, sort):
+    sort_fields = [s.strip() for s in sort.split(",") if s.strip()]
     SORT_MAP = {
         "user": ["last_name", "first_name", "username"],
         "-user": ["-last_name", "-first_name", "-username"],
