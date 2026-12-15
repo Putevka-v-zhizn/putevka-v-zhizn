@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from development_mcp.database import CaseReader
 from development_mcp.schema import PROGRAMS, case_filters, filter_path
-from development_mcp.selection import normalize_filters
+from development_mcp.selection import CaseListQuery
 
 
 class NoNER:
@@ -33,8 +33,8 @@ class MemoryReader(CaseReader):
     def root_ids(self, program):
         return (row['id'] for row in self.data.get(PROGRAMS[program][0], []))
 
-    def list_roots(self, program, status, offset, limit, filters=None):
-        filters = normalize_filters(program, filters)
+    def list_roots_for_query(self, selection: CaseListQuery):
+        program, status = selection.program, selection.status
         table, status_field, _ = PROGRAMS[program]
         result = []
         for root in sorted(self.data.get(table, []), key=lambda row: row['id']):
@@ -57,7 +57,7 @@ class MemoryReader(CaseReader):
                                     for item in related if item.get(definition.field) not in (None, '')})
                 row['feature_' + name] = value
             matches = True
-            for name, value in filters.items():
+            for name, value in selection.filters.items():
                 actual = row['feature_' + name]
                 kind = case_filters(program)[name][1].kind
                 if kind == 'choice':
@@ -68,7 +68,7 @@ class MemoryReader(CaseReader):
                     matches &= actual is not None and ('min' not in value or actual >= value['min']) and ('max' not in value or actual <= value['max'])
             if matches:
                 result.append(row)
-        return result[offset:offset + limit]
+        return result[selection.offset:selection.offset + selection.limit]
 
 
 class MemoryDatabase:
