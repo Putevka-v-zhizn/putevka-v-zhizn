@@ -40,62 +40,77 @@ def _lookup(output, path):
     return output
 
 
-class EvaluationProcessor:
-    def __init__(self, path, client=None):
-        raw = path.read_bytes()
-        if len(raw) > 100000:
-            raise ValueError('config_too_large')
-        self.config = loads(raw.decode('utf-8'))
-        self.client, self.owns_client, self.function = client, False, None
-        self.prompt = ''
-        self.provider = self.config.get('provider')
-        keys = {'builtin': {'algorithm'}, 'python': {'callable', 'options'},
-                'openai': {'model', 'prompt_file', 'max_completion_tokens'}}
-        if self.provider not in keys or self.config.keys() - {'name', 'provider'} - keys[self.provider]:
-            raise ValueError('unrecognized_processor_config')
-        self.label = self.config.get('name', '')
-        if not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', self.label):
-            raise ValueError('invalid_processor_name')
-        if self.provider == 'builtin':
-            if self.config.get('algorithm') not in {'words_split', 'words_regex'}:
-                raise ValueError('unknown_builtin')
-        elif self.provider == 'python':
-            module, function = self.config['callable'].split(':')
-            self.function = getattr(importlib.import_module(module), function)
-            if not callable(self.function):
-                raise ValueError('invalid_callable')
-        elif self.provider == 'openai':
-            model = self.config.get('model', '')
-            if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,119}', model):
-                raise ValueError('explicit_model_required')
-            prompt_path = (path.parent / self.config['prompt_file']).resolve()
-            with prompt_path.open('rb') as stream:
-                prompt = stream.read(100001)
-            if not prompt or len(prompt) > 100000:
-                raise ValueError('invalid_prompt')
-            self.prompt = prompt.decode('utf-8')
-            budget = self.config.get('max_completion_tokens', 1000)
-            if type(budget) is not int or not 16 <= budget <= 8192:
-                raise ValueError('invalid_token_budget')
-        else:
-            raise ValueError('unknown_provider')
-        material = {'config': self.config, 'prompt': self.prompt, 'guard': GUARD}
-        if self.function:
-            try:
-                material['implementation'] = inspect.getsource(self.function)
-                material['module_sha256'] = hashlib.sha256(Path(inspect.getsourcefile(self.function)).read_bytes()).hexdigest()
-            except (OSError, TypeError):
-                raise ValueError('callable_source_required') from None
-        elif self.provider == 'builtin':
-            material['implementation'] = inspect.getsource(EvaluationProcessor.run)
-        self.fingerprint = digest(material)
+class _EvaluationHandler:
+    prompt = ''
+
+    def fingerprint_material(self):
+        return {}
+
+    def close(self):
+        pass
+
+
+class _BuiltinHandler(_EvaluationHandler):
+    config_keys = {'algorithm'}
+
+    def __init__(self, config, *, path, client):
+        self.config = config
+        if config.get('algorithm') not in {'words_split', 'words_regex'}:
+            raise ValueError('unknown_builtin')
 
     def run(self, text):
-        if self.provider == 'builtin':
-            words = text.split() if self.config['algorithm'] == 'words_split' else re.findall(r"[^\W\d_]+(?:[-'][^\W\d_]+)*", text, re.U)
-            return {'word_count': len(words)}, {}
-        if self.provider == 'python':
-            return self.function(text, dict(self.config.get('options', {}))), {}
+        words = text.split() if self.config['algorithm'] == 'words_split' else re.findall(r"[^\W\d_]+(?:[-'][^\W\d_]+)*", text, re.U)
+        return {'word_count': len(words)}, {}
+
+    def fingerprint_material(self):
+        return {'implementation': inspect.getsource(self.run)}
+
+
+class _PythonHandler(_EvaluationHandler):
+    config_keys = {'callable', 'options'}
+
+    def __init__(self, config, *, path, client):
+        self.config = config
+        module, function = config['callable'].split(':')
+        self.function = getattr(importlib.import_module(module), function)
+        if not callable(self.function):
+            raise ValueError('invalid_callable')
+
+    def run(self, text):
+        return self.function(text, dict(self.config.get('options', {}))), {}
+
+    def fingerprint_material(self):
+        if not self.function:
+            return {}
+        try:
+            implementation = inspect.getsource(self.function)
+            source_path = Path(inspect.getsourcefile(self.function))
+            return {'implementation': implementation, 'module_sha256': hashlib.sha256(source_path.read_bytes()).hexdigest()}
+        except (OSError, TypeError):
+            raise ValueError('callable_source_required') from None
+
+
+class _OpenAIHandler(_EvaluationHandler):
+    config_keys = {'model', 'prompt_file', 'max_completion_tokens'}
+
+    def __init__(self, config, *, path, client):
+        self.config = config
+        self.client = client
+        self.owns_client = False
+        model = config.get('model', '')
+        if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,119}', model):
+            raise ValueError('explicit_model_required')
+        prompt_path = (path.parent / config['prompt_file']).resolve()
+        with prompt_path.open('rb') as stream:
+            prompt = stream.read(100001)
+        if not prompt or len(prompt) > 100000:
+            raise ValueError('invalid_prompt')
+        self.prompt = prompt.decode('utf-8')
+        budget = config.get('max_completion_tokens', 1000)
+        if type(budget) is not int or not 16 <= budget <= 8192:
+            raise ValueError('invalid_token_budget')
+
+    def run(self, text):
         if self.client is None:
             from ai_service.openai_runtime import make_openai_client
             self.client = make_openai_client()
@@ -115,6 +130,35 @@ class EvaluationProcessor:
     def close(self):
         if self.owns_client:
             self.client.close()
+
+
+_HANDLERS = {'builtin': _BuiltinHandler, 'python': _PythonHandler, 'openai': _OpenAIHandler}
+
+
+class EvaluationProcessor:
+    def __init__(self, path, client=None):
+        raw = path.read_bytes()
+        if len(raw) > 100000:
+            raise ValueError('config_too_large')
+        self.config = loads(raw.decode('utf-8'))
+        self.provider = self.config.get('provider')
+        handler_type = _HANDLERS.get(self.provider)
+        if handler_type is None or self.config.keys() - {'name', 'provider'} - handler_type.config_keys:
+            raise ValueError('unrecognized_processor_config')
+        self.label = self.config.get('name', '')
+        if not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', self.label):
+            raise ValueError('invalid_processor_name')
+        self._handler = handler_type(self.config, path=path, client=client)
+        self.prompt = self._handler.prompt
+        material = {'config': self.config, 'prompt': self.prompt, 'guard': GUARD}
+        material.update(self._handler.fingerprint_material())
+        self.fingerprint = digest(material)
+
+    def run(self, text):
+        return self._handler.run(text)
+
+    def close(self):
+        self._handler.close()
 
 
 def compare(dataset, baseline, candidate, save_outputs=False):
