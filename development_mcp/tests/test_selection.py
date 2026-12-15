@@ -4,7 +4,7 @@ import unittest
 from contextlib import redirect_stderr
 from unittest.mock import patch
 
-from development_mcp.schema import case_filters
+from development_mcp.schema import case_filters, registry_version
 from development_mcp.service import Service, safe_features
 from development_mcp.redaction import RedactionError
 from .helpers import MemoryDatabase, NoNER, fixture
@@ -62,9 +62,14 @@ class SelectionTests(unittest.TestCase):
     def test_cursor_is_bound_to_filters_and_registry(self):
         filters = {'has_motivation_letter': False, 'test_count': {'max': 1, 'min': 0}}
         first = self.call(program='main', filters=filters, limit=1)
-        self.assertIsNotNone(first['next_cursor'])
+        legacy_cursor = self.service._token({
+            'tool': 'list', 'program': 'main', 'status': None,
+            'filters': {'has_motivation_letter': False, 'test_count': {'min': 0, 'max': 1}},
+            'registry_version': registry_version(), 'offset': 1,
+        })
+        self.assertEqual(first['next_cursor'], legacy_cursor)
         reordered = {'test_count': {'min': 0, 'max': 1}, 'has_motivation_letter': False}
-        second = self.call(program='main', filters=reordered, limit=1, cursor=first['next_cursor'])
+        second = self.call(program='main', filters=reordered, limit=1, cursor=legacy_cursor)
         self.assertIsNone(second['next_cursor'])
         self.assertNotEqual(first['cases'][0]['case_id'], second['cases'][0]['case_id'])
         changed = self.call(program='main', filters={'has_motivation_letter': True}, cursor=first['next_cursor'])
