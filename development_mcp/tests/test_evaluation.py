@@ -2,10 +2,11 @@ import copy
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from development_mcp.eval_dataset import digest, freeze, read_dataset
 from development_mcp.evaluation import EvaluationProcessor, compare
@@ -100,6 +101,35 @@ class EvaluationTests(unittest.TestCase):
             old = processor.fingerprint
             prompt.write_text('Другой промпт.', encoding='utf-8')
             self.assertNotEqual(EvaluationProcessor(path, client=client).fingerprint, old)
+
+    def test_openai_closes_only_the_client_it_creates(self):
+        response = SimpleNamespace(
+            choices=[SimpleNamespace(finish_reason='stop', message=SimpleNamespace(content='{}'))],
+            usage=None,
+        )
+        client = Mock()
+        client.with_options.return_value = client
+        client.chat.completions.create.return_value = response
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.with_name('prompt.md').write_text('Return JSON.', encoding='utf-8')
+            path.write_text(json.dumps({
+                'name': 'prompt', 'provider': 'openai', 'model': 'chosen-model', 'prompt_file': 'prompt.md',
+            }), encoding='utf-8')
+            factory = Mock(return_value=client)
+            runtime = SimpleNamespace(make_openai_client=factory)
+            with patch.dict(sys.modules, {'ai_service.openai_runtime': runtime}):
+                EvaluationProcessor(path, client=client).close()
+                processor = EvaluationProcessor(path)
+                client.close.assert_not_called()
+                factory.assert_not_called()
+                self.assertEqual(processor.run('text'), ('{}', {
+                    'input_tokens': 0, 'output_tokens': 0, 'resolved_model': 'chosen-model',
+                }))
+                processor.run('another text')
+                factory.assert_called_once_with()
+                processor.close()
+                client.close.assert_called_once_with()
 
     def test_missing_expected_null_is_not_counted_as_an_exact_match(self):
         data = example_dataset()
