@@ -2,6 +2,7 @@ import copy
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -115,7 +116,9 @@ class EvaluationTests(unittest.TestCase):
             path.write_text(json.dumps({
                 'name': 'prompt', 'provider': 'openai', 'model': 'chosen-model', 'prompt_file': 'prompt.md',
             }), encoding='utf-8')
-            with patch('ai_service.openai_runtime.make_openai_client', return_value=client) as factory:
+            factory = Mock(return_value=client)
+            runtime = SimpleNamespace(make_openai_client=factory)
+            with patch.dict(sys.modules, {'ai_service.openai_runtime': runtime}):
                 EvaluationProcessor(path, client=client).close()
                 processor = EvaluationProcessor(path)
                 client.close.assert_not_called()
