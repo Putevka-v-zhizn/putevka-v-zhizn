@@ -30,7 +30,7 @@ def _case_for_staff(user):
         defaults={
             "family_members_count": 1,
             "family_members_description": "",
-            "status": FamilyIncomeCase.Status.STAFF_DRAFT,
+            "status": FamilyIncomeCase.Status.REVISION,
         },
     )[0]
 
