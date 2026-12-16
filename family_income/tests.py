@@ -27,6 +27,19 @@ class FamilyIncomeUserFlowTests(TestCase):
     def _case(self):
         return FamilyIncomeCase.objects.get(user_info=self.info)
 
+    def test_staff_opening_first_keeps_uploads_available(self):
+        staff = User.objects.create_user(username="reviewer", is_staff=True)
+        self.client.force_login(staff)
+        response = self.client.get(reverse("staff_family_income", args=[self.user.pk]))
+        self.assertEqual(response.status_code, 200)
+        case = self._case()
+        self.assertEqual(case.status, FamilyIncomeCase.Status.REVISION)
+
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("family_income:page"))
+        self.assertContains(response, "Добавить справку")
+        self.assertFalse(case.audit_events.exists())
+
     def _other_document(self, *, review_status=FamilyIncomeDocument.ReviewStatus.PENDING):
         case = self._case()
         document = Document.objects.create(
