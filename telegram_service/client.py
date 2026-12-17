@@ -8,6 +8,8 @@ import requests
 
 logger = logging.getLogger(__name__)
 
+DJANGO_REQUEST_TIMEOUT_SECONDS = 30
+
 
 class DjangoTelegramClient:
     def __init__(self):
@@ -25,7 +27,9 @@ class DjangoTelegramClient:
 
     def submit_update(self, update: dict) -> None:
         started = time.monotonic()
-        response = self.session.post(self._url("/internal/telegram/updates/"), json=update, timeout=30)
+        response = self.session.post(
+            self._url("/internal/telegram/updates/"), json=update, timeout=DJANGO_REQUEST_TIMEOUT_SECONDS,
+        )
         self._log_response("update", response, started)
         response.raise_for_status()
 
@@ -34,7 +38,7 @@ class DjangoTelegramClient:
         response = self.session.post(
             self._url("/internal/telegram/messages/claim/"),
             json={"worker_id": self.worker_id, "lease_seconds": lease_seconds},
-            timeout=30,
+            timeout=DJANGO_REQUEST_TIMEOUT_SECONDS,
         )
         self._log_response("claim", response, started)
         if response.status_code == 204:
@@ -47,7 +51,7 @@ class DjangoTelegramClient:
         response = self.session.post(
             self._url(f"/internal/telegram/messages/{task_id}/complete/"),
             json={"worker_id": self.worker_id},
-            timeout=30,
+            timeout=DJANGO_REQUEST_TIMEOUT_SECONDS,
         )
         self._log_response("complete", response, started, task_id=task_id)
         response.raise_for_status()
@@ -57,7 +61,7 @@ class DjangoTelegramClient:
         response = self.session.post(
             self._url(f"/internal/telegram/messages/{task_id}/fail/"),
             json={"worker_id": self.worker_id, "error": error, "retryable": retryable},
-            timeout=30,
+            timeout=DJANGO_REQUEST_TIMEOUT_SECONDS,
         )
         self._log_response("fail", response, started, task_id=task_id)
         response.raise_for_status()
