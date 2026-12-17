@@ -1,4 +1,3 @@
-# app/middleware_decorators.py
 from functools import wraps
 from django.shortcuts import redirect
 from django.urls import reverse, resolve
