@@ -528,6 +528,32 @@ class ScholarVideo(models.Model):
     def __str__(self):
         return f"Видеовизитка {self.user.get_full_name() or self.user.username}"
 
+    def interview_summary_values(self) -> dict[str, str | int | None]:
+        """Return the video assessment data relevant to the interview."""
+        selected_courses = self.online_school_selected_courses
+        if not (selected_courses or "").strip():
+            selected_courses = self.online_school_course
+        return {
+            "score": self.score,
+            "review": self.review,
+            "online_school_prior_experience": self.online_school_prior_experience,
+            "online_school_observations": self.online_school_observations,
+            "selected_courses": selected_courses,
+            "online_school_choice_reason": self.online_school_choice_reason,
+            "online_school_extra_help": self.online_school_extra_help,
+            "online_school_used_materials": self.online_school_used_materials,
+            "online_school_interview_questions": self.online_school_interview_questions,
+            "schedule_school_day": self.schedule_school_day,
+            "schedule_homework_time": self.schedule_homework_time,
+            "schedule_activities_time": self.schedule_activities_time,
+            "schedule_exam_prep_time": self.schedule_exam_prep_time,
+            "schedule_rest_time": self.schedule_rest_time,
+            "schedule_weekend_day": self.schedule_weekend_day,
+            "schedule_realistic_assessment": self.schedule_realistic_assessment,
+            "schedule_extra_help": self.schedule_extra_help,
+            "schedule_used_materials": self.schedule_used_materials,
+            "schedule_interview_questions": self.schedule_interview_questions,
+        }
 
     @staticmethod
     def _storage_name(remote_path: str, local_field) -> str:

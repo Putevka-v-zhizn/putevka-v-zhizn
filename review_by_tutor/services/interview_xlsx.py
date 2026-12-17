@@ -37,32 +37,39 @@ def _labeled_value(label: str, value) -> str:
     return f"{label}: {value_text}" if value_text else ""
 
 
-def _build_interview_extracts(rubric, video) -> str:
-    video_selected_courses = _field(video, "online_school_selected_courses") or _field(video, "online_school_course")
+VIDEO_INTERVIEW_LABELS = (
+    ("score", "балл"),
+    ("review", "отзыв"),
+    ("online_school_prior_experience", "опыт онлайн-школ"),
+    ("online_school_observations", "наблюдения по онлайн-школам"),
+    ("selected_courses", "выбранные курсы"),
+    ("online_school_choice_reason", "обоснование выбора курсов"),
+    ("online_school_extra_help", "дополнительная помощь по курсам"),
+    ("online_school_used_materials", "использование материалов по курсам"),
+    ("online_school_interview_questions", "вопросы по курсам"),
+    ("schedule_school_day", "школьный день"),
+    ("schedule_homework_time", "домашняя работа"),
+    ("schedule_activities_time", "кружки/спорт/активности"),
+    ("schedule_exam_prep_time", "подготовка к ЕГЭ/олимпиадам"),
+    ("schedule_rest_time", "отдых"),
+    ("schedule_weekend_day", "выходной день"),
+    ("schedule_realistic_assessment", "реалистичность графика"),
+    ("schedule_extra_help", "дополнительная помощь по графику"),
+    ("schedule_used_materials", "использование материалов по графику"),
+    ("schedule_interview_questions", "вопросы по графику"),
+)
+
+
+def _build_interview_extracts(rubric, video_values) -> str:
     return _join([
         _labeled_value("Мотписьмо - специальность", _field(rubric, "specialty")),
         _labeled_value("Мотписьмо - предпочитаемые вузы", _field(rubric, "preferred_universities")),
         _labeled_value("Мотписьмо - мотивация", _field(rubric, "motivation")),
         _labeled_value("Мотписьмо - критичность помощи", _field(rubric, "help_criticality")),
-        _labeled_value("Видеовизитка - балл", _field(video, "score")),
-        _labeled_value("Видеовизитка - отзыв", _field(video, "review")),
-        _labeled_value("Видеовизитка - опыт онлайн-школ", _field(video, "online_school_prior_experience")),
-        _labeled_value("Видеовизитка - наблюдения по онлайн-школам", _field(video, "online_school_observations")),
-        _labeled_value("Видеовизитка - выбранные курсы", video_selected_courses),
-        _labeled_value("Видеовизитка - обоснование выбора курсов", _field(video, "online_school_choice_reason")),
-        _labeled_value("Видеовизитка - дополнительная помощь по курсам", _field(video, "online_school_extra_help")),
-        _labeled_value("Видеовизитка - использование материалов по курсам", _field(video, "online_school_used_materials")),
-        _labeled_value("Видеовизитка - вопросы по курсам", _field(video, "online_school_interview_questions")),
-        _labeled_value("Видеовизитка - школьный день", _field(video, "schedule_school_day")),
-        _labeled_value("Видеовизитка - домашняя работа", _field(video, "schedule_homework_time")),
-        _labeled_value("Видеовизитка - кружки/спорт/активности", _field(video, "schedule_activities_time")),
-        _labeled_value("Видеовизитка - подготовка к ЕГЭ/олимпиадам", _field(video, "schedule_exam_prep_time")),
-        _labeled_value("Видеовизитка - отдых", _field(video, "schedule_rest_time")),
-        _labeled_value("Видеовизитка - выходной день", _field(video, "schedule_weekend_day")),
-        _labeled_value("Видеовизитка - реалистичность графика", _field(video, "schedule_realistic_assessment")),
-        _labeled_value("Видеовизитка - дополнительная помощь по графику", _field(video, "schedule_extra_help")),
-        _labeled_value("Видеовизитка - использование материалов по графику", _field(video, "schedule_used_materials")),
-        _labeled_value("Видеовизитка - вопросы по графику", _field(video, "schedule_interview_questions")),
+        *(
+            _labeled_value(f"Видеовизитка - {label}", video_values.get(key))
+            for key, label in VIDEO_INTERVIEW_LABELS
+        ),
     ])
 
 
@@ -173,6 +180,7 @@ def _build_application_values(user, interview, result=None) -> dict[str, str]:
     letter = MotivationLetter.objects.filter(user=user).first()
     rubric = getattr(letter, "rubric_review", None) if letter else None
     video = ScholarVideo.objects.filter(user=user).first()
+    video_values = video.interview_summary_values() if video else {}
     test = _latest_completed_test(user)
 
     planned_exams = ""
@@ -273,11 +281,11 @@ def _build_application_values(user, interview, result=None) -> dict[str, str]:
         "Категория": _field(info, "internal_study_profile"),
         "Оценка амбиций": _field(rubric, "justification"),
         "Результаты проверки (примеры ошибок)": _field(rubric, "justification"),
-        "Выписки из мотивационного письма": _build_interview_extracts(rubric, video),
+        "Выписки из мотивационного письма": _build_interview_extracts(rubric, video_values),
         "Вопросы на собеседование после мотписьма": _field(letter, "admin_rating"),
         "Вопросы на собеседование от интервьюера": "",
-        "Выбранные курсы из видеовизитки": _field(video, "online_school_selected_courses") or _field(video, "online_school_course"),
-        "Отзыв по видеовизитке": _field(video, "review"),
+        "Выбранные курсы из видеовизитки": _text(video_values.get("selected_courses")),
+        "Отзыв по видеовизитке": _text(video_values.get("review")),
     }
     return _add_value_aliases(values, {
         "Дата рождения": "Дата_рождения",
