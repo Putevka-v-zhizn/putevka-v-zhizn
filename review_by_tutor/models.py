@@ -367,6 +367,14 @@ class Interview(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def yandex_video_source(self) -> tuple[str, str]:
+        """Return the kind and address of the configured remote video."""
+        if self.video_source_type == "yandex_disk_path" and self.video_yandex_disk_path:
+            return "private", self.video_yandex_disk_path
+        if self.video_source_type == "yandex_public_url" and self.video_yandex_disk_url:
+            return "public", self.video_yandex_disk_url
+        return "", ""
+
 
 from django.conf import settings
 from django.db import models

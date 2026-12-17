@@ -518,12 +518,10 @@ def _scholar_video_yandex_source(obj, field_name: str) -> tuple[str, str]:
 def _interview_yandex_source(obj, field_name: str) -> tuple[str, str, str]:
     if field_name != "video":
         return "", "", ""
-    source_type = getattr(obj, "video_source_type", "")
-    if source_type == "yandex_disk_path" and getattr(obj, "video_yandex_disk_path", ""):
-        return "private", obj.video_yandex_disk_path, obj.video_name or "interview_video.mp4"
-    if source_type == "yandex_public_url" and getattr(obj, "video_yandex_disk_url", ""):
-        return "public", obj.video_yandex_disk_url, obj.video_name or "interview_video.mp4"
-    return "", "", ""
+    kind, address = obj.yandex_video_source()
+    if not kind:
+        return "", "", ""
+    return kind, address, obj.video_name or "interview_video.mp4"
 
 
 def open_file_from_token(token: str):

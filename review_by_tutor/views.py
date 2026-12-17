@@ -237,14 +237,15 @@ def _apply_interview_video_link(interview: Interview, source_value: str, uploade
 
 
 def _interview_video_download_href(interview: Interview) -> str:
-    if interview.video_source_type == "yandex_disk_path" and interview.video_yandex_disk_path:
+    kind, address = interview.yandex_video_source()
+    if kind == "private":
         return get_download_url(
-            interview.video_yandex_disk_path,
+            address,
             log_context={"interview_id": interview.pk, "user_id": interview.user_id},
         )
-    if interview.video_source_type == "yandex_public_url" and interview.video_yandex_disk_url:
+    if kind == "public":
         return get_public_download_url(
-            interview.video_yandex_disk_url,
+            address,
             public_path=interview.video_yandex_disk_path,
             log_context={"interview_id": interview.pk, "user_id": interview.user_id},
         )
