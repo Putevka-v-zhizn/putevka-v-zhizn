@@ -306,7 +306,6 @@ class Interview(models.Model):
         choices=AiFillStatus.choices,
         default=AiFillStatus.PENDING,
     )
-    #TODO: удалить это поле
     filled_template = models.FileField(
         "Заполненный шаблон интервью",
         upload_to="interview/filled_templates/",
