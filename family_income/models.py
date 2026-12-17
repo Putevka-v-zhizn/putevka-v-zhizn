@@ -79,6 +79,15 @@ class FamilyIncomeDocument(models.Model):
         verbose_name_plural = "Документы семьи и дохода"
         indexes = [models.Index(fields=("case", "category"))]
 
+    @property
+    def has_candidate_response_to_clarification(self) -> bool:
+        if self.review_status != self.ReviewStatus.CLARIFICATION or not self.candidate_response_at:
+            return False
+        return (
+            self.clarification_requested_at is None
+            or self.candidate_response_at > self.clarification_requested_at
+        )
+
     def clean(self):
         super().clean()
         if self.category in {self.Category.FAMILY_CHARACTERISTIC, self.Category.OTHER}:

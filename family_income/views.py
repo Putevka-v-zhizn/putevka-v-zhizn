@@ -68,22 +68,10 @@ def _document_evidence(item):
     return None
 
 
-def _has_candidate_response_to_clarification(item):
-    if item.review_status != FamilyIncomeDocument.ReviewStatus.CLARIFICATION:
-        return False
-    if not item.candidate_response_at:
-        return False
-    return (
-        item.clarification_requested_at is None
-        or item.candidate_response_at > item.clarification_requested_at
-    )
-
-
 def _sections(case, *, form_with_error=None, error_category=None):
     items_by_category = {category: [] for category, _ in FamilyIncomeDocument.Category.choices}
     documents = case.family_income_documents.select_related("document").prefetch_related("income_evidence", "social_benefit_evidence")
     for item in documents:
-        item.has_candidate_response_to_clarification = _has_candidate_response_to_clarification(item)
         items_by_category[item.category].append(item)
 
     sections = []
@@ -99,7 +87,7 @@ def _completion(case):
         review_status=FamilyIncomeDocument.ReviewStatus.CLARIFICATION,
     ).only("id", "review_status", "clarification_requested_at", "candidate_response_at"))
     unresolved_clarifications_count = sum(
-        not _has_candidate_response_to_clarification(item)
+        not item.has_candidate_response_to_clarification
         for item in clarification_items
     )
     return {
