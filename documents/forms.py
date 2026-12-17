@@ -8,6 +8,8 @@ from .models import Document
 
 logger = logging.getLogger(__name__)
 
+MIME_SNIFF_BYTES = 1024
+
 class AttachDocumentsForm(forms.Form):
     documents_to_attach = forms.ModelMultipleChoiceField(
         queryset=Document.objects.none(),
@@ -84,7 +86,7 @@ class DocumentUploadForm(forms.ModelForm):
             raise forms.ValidationError("Файл пуст.")
 
         try:
-            file_mime_type = magic.from_buffer(file_content[:1024], mime=True)
+            file_mime_type = magic.from_buffer(file_content[:MIME_SNIFF_BYTES], mime=True)
         except Exception as e:
             logger.info(f'При определении типа файла произошла ошибка: {e}')
             raise forms.ValidationError(f"Не удалось определить тип файла: {e}")
