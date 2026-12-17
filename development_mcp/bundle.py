@@ -10,6 +10,7 @@ from .schema import PROGRAMS, TABLES
 FORMAT = 'putevka.development-case'
 VERSION = 1
 MAX_BYTES = 64 * 1024 * 1024
+MAX_BUNDLE_RECORDS = 500
 ID = re.compile(r'[0-9a-f]{64}\Z')
 HEADER = ('format', 'version', 'case_id', 'program', 'root_record_id', 'registry_version',
           'data_as_of', 'redaction_rules_version', 'automatically_redacted')
@@ -72,7 +73,7 @@ def validate_bundle(bundle):
     except (ValueError, TypeError):
         raise BundleError('invalid_timestamp') from None
     records = bundle.get('records')
-    if not isinstance(records, list) or not 1 <= len(records) <= 500:
+    if not isinstance(records, list) or not 1 <= len(records) <= MAX_BUNDLE_RECORDS:
         raise BundleError('invalid_record_count')
     indexed, participants = {}, set()
     for record in records:
@@ -172,7 +173,7 @@ class Collector:
             except (KeyError, TypeError):
                 raise BundleError('invalid_export_item') from None
         cursor = page.get('next_cursor')
-        if self.character_count > MAX_BYTES or len(self.records) > 500:
+        if self.character_count > MAX_BYTES or len(self.records) > MAX_BUNDLE_RECORDS:
             raise BundleError('bundle_too_large')
         if cursor:
             if not isinstance(cursor, str) or cursor in self.cursors:
