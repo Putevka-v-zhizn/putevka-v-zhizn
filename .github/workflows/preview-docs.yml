@@ -1,0 +1,66 @@
+name: Preview MkDocs
+run-name: MkDocs preview for PR #${{ github.event.pull_request.number }}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mkdocs-preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Build MkDocs preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Repository settings: configure Required reviewers on docs-preview and
+    # leave it free of secrets. If restricting deployment branches, allow
+    # refs/pull/*/merge. The job starts when a reviewer approves the run.
+    environment: docs-preview
+
+    steps:
+      - name: Checkout PR revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install documentation dependencies
+        run: python -m pip install -r requirements-docs.txt
+
+      - name: Build documentation
+        run: python -m mkdocs build --strict --site-dir "$RUNNER_TEMP/mkdocs-preview"
+
+      - name: Upload preview
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: mkdocs-preview-pr-${{ github.event.pull_request.number }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mkdocs-preview/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Show preview instructions
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          {
+            echo '## Предпросмотр MkDocs'
+            printf '[Скачать собранный сайт](%s)\n\n' "$ARTIFACT_URL"
+            echo 'Распакуй архив и запусти команду из каталога, где лежит index.html.'
+            echo
+            echo '```sh'
+            echo 'python -m http.server 8000 --bind 127.0.0.1'
+            echo '```'
+            echo
+            echo 'Открой <http://127.0.0.1:8000/>. Артефакт доступен 7 дней.'
+          } >> "$GITHUB_STEP_SUMMARY"
