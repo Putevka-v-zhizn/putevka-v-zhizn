@@ -47,4 +47,4 @@ jobs:
       - name: Link to the public preview
         run: |
           printf '[Открыть предпросмотр MkDocs](%s)\n\n' "$PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
-          echo 'Сайт обновится после завершения Publish docs preview и деплоя GitHub Pages.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Сайт обновится после очередной сборки в репозитории docs-previews и деплоя GitHub Pages.' >> "$GITHUB_STEP_SUMMARY"
