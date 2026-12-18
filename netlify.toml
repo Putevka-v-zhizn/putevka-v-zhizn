@@ -1,0 +1,9 @@
+[build]
+  # Keep Netlify's dependency detection away from Django's requirements.txt.
+  base = ".github"
+  command = 'python -m pip install -r ../requirements-docs.txt && python -m mkdocs build --strict --config-file ../mkdocs.yml --site-dir "$PWD/mkdocs-preview"'
+  publish = "mkdocs-preview"
+  ignore = 'test "$CONTEXT" != deploy-preview'
+
+[build.environment]
+  PYTHON_VERSION = "3.12"

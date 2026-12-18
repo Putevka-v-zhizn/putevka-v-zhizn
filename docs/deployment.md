@@ -673,6 +673,21 @@ Workflow документации собирает сайт на Material for Mk
 .\.venv\Scripts\python.exe -m mkdocs serve
 ```
 
+### Публичный предпросмотр из PR
+
+Подключи репозиторий к отдельному проекту Netlify через **Import an existing project**.
+Укажи `main` как production branch и включи **Deploy Previews** для PR.
+Репозиторная конфигурация `netlify.toml` собирает MkDocs только в контексте
+`deploy-preview`. Для этого проекта достаточно доступа на чтение исходников
+и интеграции Netlify с проверками GitHub. Переменные и секреты Django для сборки
+документации не требуются.
+
+После подключения в проверках PR появится **Netlify Deploy Preview**. Когда
+сборка завершится, открой **Details** у этой проверки. Сайт доступен по адресу
+вида `https://deploy-preview-123--имя-проекта.netlify.app`. Чтобы ссылка
+открывалась без входа, оставь доступ к предпросмотрам публичным. Для PR из
+форков запуск может потребовать одобрения по политике Netlify.
+
 ## Статистика запросов PostgreSQL в production
 
 `docker-compose.production.yml` подключает `deploy/postgres/postgresql.conf`.
