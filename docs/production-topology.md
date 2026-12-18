@@ -64,7 +64,7 @@ flowchart TD
 | Таймеры бэкапов → PostgreSQL → Яндекс Диск | `pg_dump` читает PostgreSQL. rclone выгружает зашифрованные части через WebDAV по HTTPS |
 | Netdata приложения → выход туннеля на сервере воркеров → Telegram Bot API | Алерты проходят по туннелю до сервера воркеров и далее по HTTPS в Telegram Bot API для доставки в технический чат |
 
-[AI-сервис](ai-service.md) · [Telegram-сервис][telegram-service] · [Резервные копии PostgreSQL](backups.md)
+[AI-сервис](ai-service.md) · [Telegram-сервис](telegram-service.md) · [Резервные копии PostgreSQL](backups.md)
 
 ## Мониторинг и туннели
 
@@ -102,4 +102,3 @@ ssh -N -L 20000:127.0.0.1:19999 "$workers_ssh"
 
 [netdata-cloud]: https://app.netdata.cloud/spaces/putevka-v-zhizn/rooms/all-nodes/nodes
 [observability]: https://github.com/Putevka-v-zhizn/putevka-observability
-[telegram-service]: https://github.com/Putevka-v-zhizn/putevka-v-zhizn/blob/main/TELEGRAM_SERVICE.md

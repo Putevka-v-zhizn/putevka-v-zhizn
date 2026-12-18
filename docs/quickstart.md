@@ -1,9 +1,9 @@
 ---
-title: "Ультимативный гайд запуска"
+title: "Локальный запуск"
 description: "Полный локальный запуск проекта с Docker, Python, базой данных, админкой и тестовыми пользователями."
 ---
 
-# Ультимативный гайд запуска
+# Локальный запуск
 
 Этот гайд рассчитан на запуск проекта с нуля на локальной машине. Основной рекомендуемый путь — Docker Compose, потому что он поднимает PostgreSQL и web-контейнер одинаково для всех разработчиков. Запуск напрямую через Python тоже описан ниже.
 
@@ -17,11 +17,11 @@ docker --version
 docker compose version
 ```
 
-Для запуска без Docker дополнительно нужен Python. В Docker-сценарии Python внутри контейнера уже берется из `Dockerfile`.
+Для запуска без Docker используй Python 3.11, как в Dockerfile. В Docker-сценарии Python внутри контейнера уже берется из `Dockerfile`.
 
 ## 2. Подготовь `.env`
 
-В корне проекта должен быть файл `.env`. Минимальный локальный вариант:
+Склонируй репозиторий и выполняй команды из его корня. В корне проекта должен быть файл `.env`. Минимальный локальный вариант:
 
 ```dotenv
 DJANGO_SUPERUSER_USERNAME=admin
@@ -56,6 +56,7 @@ YANDEX_DISK_DOCUMENTS_FOLDER=Админка/документы
 YANDEX_DISK_TIMEOUT_SECONDS=60
 YANDEX_DISK_UPLOAD_TIMEOUT_SECONDS=900
 
+TELEGRAM_SERVICE_TOKEN=local-telegram-token
 AI_SERVICE_TOKEN=local-ai-token
 AI_FILE_TOKEN_MAX_AGE=3600
 
@@ -64,7 +65,6 @@ CAMPAIGN_ID=
 ZVONOK_API_INITIATE_URL=
 ZVONOK_API_POLLING_URL=
 
-RUN_BACKGROUND_WORKERS=false
 DOZZLE_PORT=8080
 DOZZLE_LEVEL=info
 ```
@@ -86,7 +86,9 @@ docker compose up -d --build
 - web-контейнер дождется базу;
 - выполнятся `makemigrations`, `migrate`, `collectstatic`;
 - создастся superuser из переменных `DJANGO_SUPERUSER_*`;
-- запустится Django на `0.0.0.0:8000`.
+- запустится Gunicorn с Django на `0.0.0.0:8000` в контейнере; порт опубликован только на `127.0.0.1:8000` хоста.
+
+Entrypoint запускает воркер уведомлений. AI и Telegram запускаются отдельно по инструкциям [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md).
 
 Проверь контейнеры:
 
@@ -236,7 +238,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Если `DATABASE_URL` не задан, Django использует `db.sqlite3` в корне репозитория.
+Подготовь `.env` по [примеру выше](#2-env). Если `DATABASE_URL` не задан, Django использует `db.sqlite3` в корне репозитория.
 
 Проверь проект:
 
@@ -248,6 +250,12 @@ python -m venv .venv
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py migrate
+```
+
+Создай администратора для входа в `/admin/`:
+
+```powershell
+.\.venv\Scripts\python.exe manage.py createsuperuser
 ```
 
 Запусти сервер:

@@ -653,13 +653,7 @@ docker compose version
 
 ## AI-worker
 
-Workflow:
-
-```text
-.github/workflows/deploy-ai-service.yml
-```
-
-Этот workflow запускается вручную и деплоит AI-worker через `docker-compose.ai.yml`.
+Для отдельных воркеров используй инструкции [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md). Для production overlay и отката смотри [логи production](production-logging.md).
 
 ## Документация
 
@@ -671,10 +665,11 @@ Workflow:
 
 Workflow документации собирает сайт на Material for MkDocs из `docs/` и публикует результат в GitHub Pages. Поиск строится во время сборки и работает в браузере без внешнего сервиса.
 
-Локальный preview:
+Строгая сборка и локальный предпросмотр из корня репозитория после [создания виртуального окружения](quickstart.md#8-docker):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-docs.txt
+.\.venv\Scripts\python.exe -m mkdocs build --strict
 .\.venv\Scripts\python.exe -m mkdocs serve
 ```
 
