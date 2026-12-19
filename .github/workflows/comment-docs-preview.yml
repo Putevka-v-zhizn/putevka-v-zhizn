@@ -57,8 +57,8 @@ jobs:
           marker='<!-- mkdocs-preview -->'
           body=$(printf '%s\n**Предпросмотр документации**\n\n[Открыть сайт MkDocs](%s) · коммит `%s`' "$marker" "$preview" "${HEAD_SHA:0:7}")
           comments="repos/$GITHUB_REPOSITORY/issues/$number/comments"
-          comment=$(gh api --paginate --slurp "$comments" \
-            --jq '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- mkdocs-preview -->")))] | first | .id // empty')
+          comment=$(gh api --paginate --slurp "$comments" |
+            jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- mkdocs-preview -->")))] | first | .id // empty')
           if [[ -n "$comment" ]]; then
             gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -f "body=$body" --jq .html_url
           else
