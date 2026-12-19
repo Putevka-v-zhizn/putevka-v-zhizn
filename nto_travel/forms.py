@@ -197,13 +197,14 @@ class FinanceForm(DraftModelForm):
     previous_payers = forms.MultipleChoiceField(choices=PREVIOUS_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Кто оплачивал прошлую поездку?")
     possible_payers = forms.MultipleChoiceField(choices=POSSIBLE_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Из каких средств может быть оплачен проезд в этом году на выбранный финал?")
     income_proof = bool_field("Сможешь подтвердить доход документами?")
-    circumstance_proof = bool_field("Сможешь подтвердить обстоятельства документами?")
-    circumstances = forms.MultipleChoiceField(choices=CIRCUMSTANCE_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Жизненные обстоятельства")
+    circumstance_proof = bool_field("Если фонд попросит, сможешь ли ты предоставить документы, которые подтверждают указанные тобой обстоятельства?")
+    circumstance_proof.help_text = "Например, справку о доходах родителей, справку об инвалидности или справку о получаемых выплатах."
+    circumstances = forms.MultipleChoiceField(choices=CIRCUMSTANCE_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Какие из этих обстоятельств относятся к тебе или твоей семье?")
 
     class Meta:
         model = NtoApplication
-        fields = ["previous_final", "previous_travel", "previous_payers", "possible_payers", "school_support", "parent_support", "ticket_cost", "income_per_member", "income_proof", "family_material_status", "circumstances", "circumstance_proof", "situation_details"]
-        labels = {"ticket_cost": "Стоимость билетов туда и обратно, ₽", "income_per_member": "Доход на одного члена семьи в месяц, ₽", "family_material_status": "Материальное положение семьи", "situation_details": "Расскажи о жизненной ситуации (до 1000 знаков)"}
+        fields = ["previous_final", "previous_travel", "previous_payers", "possible_payers", "school_support", "parent_support", "ticket_cost", "income_per_member", "income_proof", "family_material_status", "circumstances", "situation_details", "circumstance_proof"]
+        labels = {"ticket_cost": "Стоимость билетов туда и обратно, ₽", "income_per_member": "Доход на одного члена семьи в месяц, ₽", "family_material_status": "Материальное положение семьи", "situation_details": "Расскажи подробнее о своих обстоятельствах. Почему тебе пригодилась бы помощь фонда с оплатой проезда? (до 1000 знаков)"}
         widgets = {"situation_details": forms.Textarea(attrs={"rows": 4, "maxlength": 1000})}
 
     def __init__(self, *args, **kwargs):

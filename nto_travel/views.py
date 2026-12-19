@@ -70,8 +70,9 @@ def apply_step(request, slug, step):
     for name in next(row['errors'] for row in sections if row['key'] == step):
         field_name = name + '_text' if name in {'universities', 'specializations', 'achievements'} else name
         if field_name in form.fields:
-            form.fields[field_name].widget.attrs['aria-invalid'] = 'true'
-            form.fields[field_name].help_text = 'Нужно заполнить или исправить перед отправкой.'
+            field = form.fields[field_name]
+            field.widget.attrs['aria-invalid'] = 'true'
+            field.help_text = f'{field.help_text} Нужно заполнить или исправить перед отправкой.'.strip()
     if not editable:
         for field in form.fields.values():
             field.disabled = True
