@@ -180,14 +180,30 @@ class NtoApplication(models.Model):
 
 
 class NtoApplicationReview(models.Model):
+    class Recommendation(models.TextChoices):
+        RECOMMENDED = "recommended", "Рекомендован в программу"
+        SECOND_WAVE = "second_wave", "2 волна"
+        SCREENED_OUT = "screened_out", "Отсев"
+        NEEDS_CLARIFICATION = "needs_clarification", "Требуется уточнение данных"
+        DISCUSS = "discuss", "На обсуждение"
+
     application = models.OneToOneField(NtoApplication, on_delete=models.CASCADE, related_name="review")
     criticality = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     criticality_reason = models.TextField(max_length=3000)
     motivation = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(5)])
     motivation_reason = models.TextField(max_length=3000)
+    recommendation = models.CharField(max_length=24, choices=Recommendation.choices, blank=True)
+    recommendation_reason = models.TextField(max_length=3000, blank=True)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="nto_reviews")
     updated_at = models.DateTimeField(auto_now=True)
     version = models.PositiveIntegerField(default=1)
+
+    def clean(self):
+        super().clean()
+        if self.recommendation and not self.recommendation_reason.strip():
+            raise ValidationError({"recommendation_reason": "Обоснуйте рекомендацию."})
+        if self.recommendation_reason and not self.recommendation:
+            raise ValidationError({"recommendation": "Выберите рекомендацию."})
 
     class Meta:
         constraints = [

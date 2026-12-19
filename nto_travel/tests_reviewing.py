@@ -138,6 +138,30 @@ class NtoReviewingTests(TestCase):
         self.assertEqual(app.status, "submitted")
         self.assertEqual(Notification.objects.count(), 0)
 
+    def test_recommendation_is_visible_in_queue_and_keeps_history_without_notification(self):
+        app = self.app()
+        self.client.force_login(self.staff)
+        url = self.url("save_review", app)
+        response = self.client.post(url, self.data(recommendation="recommended"))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("recommendation_reason", response.context["review_form"].errors)
+
+        response = self.client.post(url, self.data(
+            recommendation="recommended", recommendation_reason="Поддержка нужна для поездки",
+        ))
+        self.assertEqual(response.status_code, 302)
+        save_review(app.pk, self.colleague, self.data(
+            version=1, recommendation="second_wave", recommendation_reason="Подождать освобождения места",
+        ))
+        event = app.events.filter(action="review_saved").first()
+        self.assertEqual(event.actor, self.colleague)
+        self.assertIn("Было: Рекомендован в программу\nСтало: 2 волна", event.comment)
+        self.assertIn("Было: Поддержка нужна для поездки\nСтало: Подождать освобождения места", event.comment)
+        self.assertContains(self.client.get(reverse("nto_staff:queue")), "2 волна")
+        app.refresh_from_db()
+        self.assertEqual(app.status, "submitted")
+        self.assertEqual(Notification.objects.count(), 0)
+
     def test_stale_versions_cannot_overwrite_create_or_update(self):
         app = self.app()
         save_review(app.pk, self.staff, self.data())

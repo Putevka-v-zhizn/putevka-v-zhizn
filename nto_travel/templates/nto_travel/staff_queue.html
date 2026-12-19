@@ -20,7 +20,7 @@
     {% if perms.nto_travel.export_nto_application %}<a class="btn btn-outline-secondary mb-3" href="{% url 'nto_staff:export' campaign.slug %}?{{ request.GET.urlencode }}">Выгрузить XLSX</a>{% endif %}
     {% if perms.nto_travel.manage_nto_campaign %}<a class="btn btn-outline-secondary mb-3" href="{% url 'nto_staff:profile_import' campaign.slug %}">Импорт профилей</a>{% endif %}
   {% endif %}
-  <div class="table-responsive"><table class="table table-striped"><thead><tr><th>ID</th><th>ФИО</th><th>Регион</th><th>Города финалов</th><th>Профили олимпиады</th><th>Статус</th><th>Отправлена</th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.cost }}">Стоимость билетов, ₽ ↕</a></th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.criticality }}">Критичность ↕</a></th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.motivation }}">Мотивация ↕</a></th><th>Прочитали</th></tr></thead><tbody>
+  <div class="table-responsive"><table class="table table-striped"><thead><tr><th>ID</th><th>ФИО</th><th>Регион</th><th>Города финалов</th><th>Профили олимпиады</th><th>Статус</th><th>Отправлена</th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.cost }}">Стоимость билетов, ₽ ↕</a></th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.criticality }}">Критичность ↕</a></th><th><a class="btn btn-sm btn-outline-secondary" href="{{ sort_links.motivation }}">Мотивация ↕</a></th><th>Предварительная рекомендация</th><th>Прочитали</th></tr></thead><tbody>
     {% for app in applications %}
       <tr>
         <td class="align-middle">{{ app.pk }}</td>
@@ -35,9 +35,10 @@
         <td class="align-middle text-nowrap">{{ app.ticket_cost|rubles }}</td>
         <td class="align-middle">{{ app.review.criticality|default_if_none:"Не оценено"|default:"Не оценено" }}</td>
         <td class="align-middle">{{ app.review.motivation|default_if_none:"Не оценено"|default:"Не оценено" }}</td>
+        <td class="align-middle">{{ app.review.get_recommendation_display|default:"Не указана" }}</td>
         <td class="align-middle">{% for mark in app.read_marks.all %}<div>{{ mark.user.get_full_name|default:mark.user.username }}</div>{% empty %}Пока никто{% endfor %}</td>
       </tr>
-    {% empty %}<tr><td colspan="11">Заявок нет.</td></tr>{% endfor %}
+    {% empty %}<tr><td colspan="12">Заявок нет.</td></tr>{% endfor %}
   </tbody></table></div>
 </div>
 {% endblock %}

@@ -31,6 +31,8 @@
       <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ review.criticality_reason }}</p>
       <p>Мотивация: <strong>{{ review.motivation }}</strong></p>
       <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ review.motivation_reason }}</p>
+      <p>Предварительная рекомендация: <strong>{{ review.get_recommendation_display|default:"Не указана" }}</strong></p>
+      <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ review.recommendation_reason }}</p>
     {% else %}<p>Не оценено.</p>{% endif %}
   </section>
   {% if perms.nto_travel.manage_nto_campaign %}<a class="btn btn-outline-primary mb-3" href="{% url 'nto_staff:edit' application.campaign.slug application.pk %}">Редактировать анкету</a>{% endif %}

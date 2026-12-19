@@ -7,7 +7,15 @@ from .models import NtoApplication, NtoApplicationReview, NtoApplicationRead, Nt
 REVIEW_FIELDS = {
     "criticality": "Критичность поддержки", "criticality_reason": "Обоснование критичности",
     "motivation": "Мотивация", "motivation_reason": "Обоснование мотивации",
+    "recommendation": "Предварительная рекомендация", "recommendation_reason": "Обоснование рекомендации",
 }
+RECOMMENDATION_LABELS = dict(NtoApplicationReview.Recommendation.choices)
+
+
+def _history_value(key, value):
+    if key == "recommendation":
+        value = RECOMMENDATION_LABELS.get(value, value)
+    return value if value not in (None, "") else "Не указано"
 
 
 class ReviewConflict(Exception):
@@ -42,15 +50,17 @@ def save_review(application_id, user, data):
     current = NtoApplicationReview.objects.filter(application=app).first()
     if data["version"] != (current.version if current else 0):
         raise ReviewConflict("Коллега уже изменил заключение. Обновите страницу и сравните ответы перед сохранением.")
-    changed = [key for key in REVIEW_FIELDS if not current or getattr(current, key) != data[key]]
+    review = current or NtoApplicationReview(application=app)
+    previous = {key: getattr(review, key) for key in REVIEW_FIELDS}
+    values = {key: data.get(key, previous[key]) for key in REVIEW_FIELDS}
+    changed = [key for key, value in values.items() if previous[key] != value]
     if changed:
         comment = "\n\n".join(
-            f"{REVIEW_FIELDS[key]}\nБыло: {getattr(current, key) if current else 'Не указано'}\nСтало: {data[key]}"
+            f"{REVIEW_FIELDS[key]}\nБыло: {_history_value(key, previous[key])}\nСтало: {_history_value(key, values[key])}"
             for key in changed
         )
-        review = current or NtoApplicationReview(application=app)
-        for key in REVIEW_FIELDS:
-            setattr(review, key, data[key])
+        for key, value in values.items():
+            setattr(review, key, value)
         review.author = user
         review.version = current.version + 1 if current else 1
         review.full_clean()

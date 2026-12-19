@@ -6,7 +6,7 @@ from django import forms
 from django.db.models import Q
 
 from scholar_form.models import UserInfo
-from .models import NtoApplication, NtoApplicationProfile, NtoCampaign, NtoProfile
+from .models import NtoApplication, NtoApplicationProfile, NtoApplicationReview, NtoCampaign, NtoProfile
 from .validators import normalize_phone
 
 
@@ -282,6 +282,15 @@ class ReviewForm(forms.Form):
     criticality_reason = forms.CharField(label="Обоснование критичности", max_length=3000, widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
     motivation = forms.TypedChoiceField(label="Мотивация", coerce=int, choices=criticality.choices, widget=forms.Select(attrs={"class": "form-select"}))
     motivation_reason = forms.CharField(label="Обоснование мотивации", max_length=3000, widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}))
+    recommendation = forms.ChoiceField(
+        label="Предварительная рекомендация", required=False,
+        choices=[("", "— Не указана —"), *NtoApplicationReview.Recommendation.choices],
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    recommendation_reason = forms.CharField(
+        label="Обоснование рекомендации", required=False, max_length=3000,
+        widget=forms.Textarea(attrs={"class": "form-control", "rows": 3}),
+    )
 
 
 class ClarificationForm(forms.Form):
