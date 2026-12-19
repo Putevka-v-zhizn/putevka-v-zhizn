@@ -4,6 +4,14 @@
 {% block extra_head %}
   {{ block.super }}
   {% if step == 'personal' %}<link rel="stylesheet" href="{% static 'nto_travel/profile_picker.css' %}">{% endif %}
+  {% if step == 'finance' %}
+    <style>
+      #nto-finance:not(:has(#id_previous_final option[value="yes"]:checked)) [data-previous-travel],
+      #nto-finance:not(:has(#id_previous_final option[value="yes"]:checked):has(#id_previous_travel option[value="yes"]:checked)) [data-previous-payers] {
+        display: none;
+      }
+    </style>
+  {% endif %}
 {% endblock %}
 {% block nto_content %}
 <div class="container py-4" style="max-width: 850px">
@@ -26,14 +34,14 @@
     <p class="alert alert-info text-break">Первым приоритетом для поездки на заключительный этап ты выбрал(а) профиль „<strong>{{ first_profile.name_snapshot|default:first_profile.profile.name }}</strong>“. Заключительный этап по этому профилю пройдёт в городе <strong>{{ first_profile.city_snapshot|default:first_profile.profile.final_city }}</strong>. В этом разделе ответь на вопросы о поездке именно на этот профиль.</p>
   {% endif %}
   {% if not editable %}<div class="alert alert-warning">Сейчас заявка доступна только для просмотра.</div>{% endif %}
-  <form method="post" novalidate>
+  <form method="post" novalidate{% if step == 'finance' %} id="nto-finance"{% endif %}>
     <p class="text-muted"><span class="text-danger">*</span> — обязательно для отправки. Неполный черновик можно сохранить. Если опыта участия в олимпиадах пока нет, так и напиши в ответе.</p>
     {% include 'nto_travel/_completeness.html' %}
     <style>[aria-invalid="true"] { border: 2px solid #b86e00; }</style>
     {% csrf_token %}
     {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
     {% for field in form.visible_fields %}
-      <div class="mb-3">
+      <div class="mb-3"{% if field.name == 'previous_travel' %} data-previous-travel{% elif field.name == 'previous_payers' %} data-previous-payers{% endif %}>
         <label class="form-label d-block" for="{{ field.id_for_label }}">{{ field.label }}{% if field.name in required_submission_fields %} <span class="text-danger" title="Обязательно для отправки">*</span>{% endif %}</label>
         {% if field.name == 'ticket_cost' and editable %}
           <div class="input-group">

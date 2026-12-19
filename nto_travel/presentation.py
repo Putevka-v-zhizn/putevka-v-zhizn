@@ -10,7 +10,7 @@ LABELS = [
     ("phone", "Телефон"), ("email", "Email"), ("telegram", "Telegram"),
     ("is_adult", "Исполнилось 18 лет"), ("parent_name", "Родитель или представитель"),
     ("parent_phone", "Телефон родителя"), ("final_city", "Город финала"),
-    ("previous_final", "Ранее проходил в финал"), ("previous_payers", "Прежняя оплата"),
+    ("previous_final", "Ранее проходил в финал"), ("previous_travel", "Ранее ездил на финал"), ("previous_payers", "Прежняя оплата"),
     ("possible_payers", "Возможные источники оплаты"), ("school_support", "Ответ школы"),
     ("parent_support", "Ответ родителей"), ("ticket_cost", "Стоимость билетов, ₽"),
     ("income_per_member", "Доход на человека, ₽/мес"),
@@ -71,7 +71,7 @@ def answer_rows(app, *, empty="—", separator="; "):
         if key == "final_city" and app.status == NtoApplication.Status.DRAFT:
             first_profile = app.ranked_profiles.select_related("profile").order_by("rank").first()
             value = first_profile.profile.final_city if first_profile else ""
-        if key in bool_fields:
+        if key in bool_fields or key == "previous_travel":
             value = "Да" if value is True else "Нет" if value is False else empty
         elif isinstance(value, list):
             mapping = maps.get(key, {})

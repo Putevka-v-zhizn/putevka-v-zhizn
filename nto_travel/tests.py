@@ -499,6 +499,31 @@ class NtoTravelTests(TestCase):
         self.assertEqual(FinanceForm(instance=app)["previous_final"].value(), "no")
         self.assertEqual(MotivationForm(instance=app)["refused_olympiads"].value(), "")
 
+    def test_previous_payers_required_only_after_confirming_travel(self):
+        app = self.filled_application()
+        app.previous_final = True
+        app.previous_payers = ["region"]
+        with self.assertRaises(ValidationError) as error:
+            validate_submission(app)
+        self.assertIn("previous_travel", error.exception.message_dict)
+
+        for answer, expected_payers in (("", ["region"]), ("no", []), ("yes", ["parents"])):
+            with self.subTest(answer=answer):
+                form = FinanceForm(
+                    {"previous_final": "yes", "previous_travel": answer, "previous_payers": ["parents"]},
+                    instance=NtoApplication(previous_final=True, previous_payers=["region"]),
+                )
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.save(commit=False).previous_payers, expected_payers)
+
+        app.previous_payers = []
+        app.previous_travel = False
+        validate_submission(app)
+        app.previous_travel = True
+        with self.assertRaises(ValidationError) as error:
+            validate_submission(app)
+        self.assertIn("previous_payers", error.exception.message_dict)
+
     def test_income_amount_survives_save_and_reload_without_explicit_disclosure(self):
         select_program(self.user, 'nto')
         self.client.force_login(self.user)

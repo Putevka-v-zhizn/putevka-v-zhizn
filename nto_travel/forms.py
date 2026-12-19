@@ -193,15 +193,16 @@ class FinanceForm(DraftModelForm):
         widget=forms.TextInput(attrs={"inputmode": "decimal"}),
     )
     previous_final = bool_field("Проходил(а) ли раньше в финал НТО?")
-    previous_payers = forms.MultipleChoiceField(choices=PREVIOUS_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Кто оплачивал проезд раньше?")
-    possible_payers = forms.MultipleChoiceField(choices=POSSIBLE_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Из каких средств может быть оплачен проезд?")
+    previous_travel = bool_field("Ты раньше ездил(а) на финал НТО?")
+    previous_payers = forms.MultipleChoiceField(choices=PREVIOUS_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Кто оплачивал прошлую поездку?")
+    possible_payers = forms.MultipleChoiceField(choices=POSSIBLE_PAYER_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Из каких средств может быть оплачен проезд в этом году на выбранный финал?")
     income_proof = bool_field("Сможешь подтвердить доход документами?")
     circumstance_proof = bool_field("Сможешь подтвердить обстоятельства документами?")
     circumstances = forms.MultipleChoiceField(choices=CIRCUMSTANCE_CHOICES, widget=forms.CheckboxSelectMultiple, required=False, label="Жизненные обстоятельства")
 
     class Meta:
         model = NtoApplication
-        fields = ["previous_final", "previous_payers", "possible_payers", "school_support", "parent_support", "ticket_cost", "income_per_member", "income_proof", "family_material_status", "circumstances", "circumstance_proof", "situation_details"]
+        fields = ["previous_final", "previous_travel", "previous_payers", "possible_payers", "school_support", "parent_support", "ticket_cost", "income_per_member", "income_proof", "family_material_status", "circumstances", "circumstance_proof", "situation_details"]
         labels = {"ticket_cost": "Стоимость билетов туда и обратно, ₽", "income_per_member": "Доход на одного члена семьи в месяц, ₽", "family_material_status": "Материальное положение семьи", "situation_details": "Расскажи о жизненной ситуации (до 1000 знаков)"}
         widgets = {"situation_details": forms.Textarea(attrs={"rows": 4, "maxlength": 1000})}
 
@@ -216,7 +217,7 @@ class FinanceForm(DraftModelForm):
         if not self.is_bound:
             if self.instance.ticket_cost is not None:
                 self.initial["ticket_cost"] = round(self.instance.ticket_cost)
-            for key in ("previous_final", "income_proof", "circumstance_proof"):
+            for key in ("previous_final", "previous_travel", "income_proof", "circumstance_proof"):
                 value = getattr(self.instance, key)
                 self.initial[key] = "yes" if value is True else "no" if value is False else ""
         self.fields["school_support"].label = "Какой ответ об оплате проезда ты получил(а) в школе?"
@@ -227,13 +228,20 @@ class FinanceForm(DraftModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get("previous_final") is not True:
+            data["previous_travel"] = None
+            data["previous_payers"] = []
+        elif data.get("previous_travel") is False:
+            data["previous_payers"] = []
+        elif data.get("previous_travel") is None:
+            data["previous_payers"] = self.instance.previous_payers
         for key, special in (("previous_payers", {"local", "unknown"}), ("possible_payers", {"not_needed", "unknown", "none"}), ("circumstances", {"none", "declined"})):
+            if key == "previous_payers" and data.get("previous_travel") is not True:
+                continue
             try:
                 exclusive(data.get(key) or [], special)
             except forms.ValidationError as exc:
                 self.add_error(key, exc)
-        if data.get("previous_final") is not True:
-            data["previous_payers"] = []
         if len(data.get("situation_details") or "") > 1000:
             self.add_error("situation_details", "Не более 1000 знаков.")
         return data

@@ -129,6 +129,7 @@ class NtoApplication(models.Model):
     parent_contact_declared = models.BooleanField(default=False)
     final_city = models.CharField(max_length=255, blank=True, db_index=True)
     previous_final = models.BooleanField(null=True, blank=True)
+    previous_travel = models.BooleanField(null=True, blank=True)
     previous_payers = models.JSONField(default=list, blank=True)
     possible_payers = models.JSONField(default=list, blank=True)
     school_support = models.CharField(max_length=20, choices=SupportAnswer.choices, blank=True)

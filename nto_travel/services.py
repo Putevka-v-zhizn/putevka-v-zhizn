@@ -93,7 +93,9 @@ def validate_submission(app):
         errors["profiles"] = "Обоснуй выбор профилей с приоритетами: " + ", ".join(missing) + "."
     require(app.previous_final is not None, "previous_final")
     if app.previous_final is True:
-        require(_valid_list(app.previous_payers, PREVIOUS_PAYER_CHOICES, {"local", "unknown"}) and bool(app.previous_payers), "previous_payers")
+        require(app.previous_travel is not None, "previous_travel")
+        if app.previous_travel is True:
+            require(_valid_list(app.previous_payers, PREVIOUS_PAYER_CHOICES, {"local", "unknown"}) and bool(app.previous_payers), "previous_payers")
     require(_valid_list(app.possible_payers, POSSIBLE_PAYER_CHOICES, {"not_needed", "unknown", "none"}) and bool(app.possible_payers), "possible_payers")
     support_values = {value for value, _ in NtoApplication.SupportAnswer.choices if value != "not_discussed"}
     require(app.school_support in support_values, "school_support")
