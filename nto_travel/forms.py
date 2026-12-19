@@ -259,7 +259,16 @@ class MotivationForm(DraftModelForm):
     class Meta:
         model = NtoApplication
         fields = ["universities_text", "specializations_text", "achievements_text", "olympiad_plans", "preparation_methods", "preparation_details", "nto_goal", "refused_olympiads", "refusal_reason", "admission_without_trip", "has_admission_advantages", "advantage_details", "free_thoughts"]
-        labels = {"no_achievements": "Достижений пока нет", "olympiad_plans": "Расскажи про олимпиадные планы в текущем году: где зарегистрировался, участвовал, прошёл в финал и куда планируешь поехать", "preparation_details": "Как выстроена твоя подготовка в этом году: частота занятий, проделанная работа, источники и основные акценты", "nto_goal": "Цель участия в НТО и важность поездки", "refusal_reason": "Почему отказывался(ась)?", "admission_without_trip": "Что изменится в поступлении без поездки?", "advantage_details": "Какие преимущества уже есть?", "free_thoughts": "Свободные мысли"}
+        labels = {
+            "no_achievements": "Достижений пока нет",
+            "olympiad_plans": "Расскажи про олимпиадные планы в текущем году: где зарегистрировался, участвовал, прошёл в финал и куда планируешь поехать",
+            "preparation_details": "Как выстроена твоя подготовка в этом году: частота занятий, проделанная работа, источники и основные акценты",
+            "nto_goal": "Цель участия в НТО и важность поездки",
+            "refusal_reason": "Почему отказывался(ась)?",
+            "admission_without_trip": "Как изменятся твои планы поступления в вуз, если ты не сможешь поехать на этот финал?",
+            "advantage_details": "Расскажи подробнее о своих достижениях, которые дают преимущества при поступлении.",
+            "free_thoughts": "Если хочешь дополнить анкету, напиши здесь об обстоятельствах, примерах или наблюдениях, о которых мы не спросили.",
+        }
         widgets = {key: forms.Textarea(attrs={"rows": 4}) for key in ("olympiad_plans", "preparation_details", "nto_goal", "refusal_reason", "admission_without_trip", "advantage_details", "free_thoughts")}
 
     def __init__(self, *args, **kwargs):
