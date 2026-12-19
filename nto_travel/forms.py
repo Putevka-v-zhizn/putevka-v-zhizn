@@ -84,7 +84,7 @@ class PersonalForm(DraftModelForm):
         model = NtoApplication
         fields = ["last_name", "first_name", "middle_name", "region", "city", "school_class", "phone", "telegram", "is_adult", "parent_name", "parent_phone"]
         labels = {
-            "last_name": "Фамилия", "first_name": "Имя", "middle_name": "Отчество (при наличии)",
+            "last_name": "Фамилия", "first_name": "Имя", "middle_name": "Отчество",
             "region": "Субъект РФ", "city": "Населённый пункт", "phone": "Телефон участника",
             "telegram": "Telegram",
             "school_class": "Класс", "parent_name": "ФИО родителя или законного представителя",
@@ -92,6 +92,7 @@ class PersonalForm(DraftModelForm):
             "finalist_declared": "Подтверждаю выход в финал НТО по выбранным профилям",
             "parent_contact_declared": "Подтверждаю, что родитель или законный представитель знает о заявке и разрешает указать свой контакт",
         }
+        help_texts = {"middle_name": "Если у тебя нет отчества, поставь прочерк (—)."}
         widgets = {key: forms.TextInput(attrs={"type": "tel", "inputmode": "tel", "placeholder": "+7 (903) 123-45-67"}) for key in ("phone", "parent_phone")}
 
     def clean_phone(self):

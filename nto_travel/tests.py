@@ -270,7 +270,7 @@ class NtoTravelTests(TestCase):
     def filled_application(self):
         app = create_application(self.user, self.campaign)
         for key, value in {
-            "last_name": "Иванов", "first_name": "Иван", "region": "Томская область",
+            "last_name": "Иванов", "first_name": "Иван", "middle_name": "Иванович", "region": "Томская область",
             "city": "Северск", "school_class": 10, "phone": "+79000000000",
             "email": self.user.email, "telegram": "example_user", "parent_name": "Иванова Мария", "parent_role": "мать",
             "parent_phone": "+79000000001", "finalist_declared": True,
@@ -290,6 +290,24 @@ class NtoTravelTests(TestCase):
         app.save()
         NtoApplicationProfile.objects.get_or_create(application=app, profile=self.profile, defaults={"rank": 1, "justification": "Люблю роботов"})
         return app
+
+    def test_submission_requires_middle_name_and_accepts_dash(self):
+        app = self.filled_application()
+        for value in ("", "   "):
+            with self.subTest(value=value):
+                app.middle_name = value
+                app.save(update_fields=["middle_name"])
+                with self.assertRaises(ValidationError) as error:
+                    submit_application(app.pk, self.user, consent_confirmed=True)
+                self.assertIn("middle_name", error.exception.message_dict)
+                app.refresh_from_db()
+                self.assertEqual(app.status, NtoApplication.Status.DRAFT)
+
+        app.middle_name = "—"
+        app.save(update_fields=["middle_name"])
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        self.assertEqual(submitted.status, NtoApplication.Status.SUBMITTED)
+        self.assertEqual(submitted.middle_name, "—")
 
     def test_justification_required_for_each_profile_only_at_submission(self):
         app = self.filled_application()

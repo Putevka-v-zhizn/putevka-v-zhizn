@@ -72,7 +72,7 @@ def validate_submission(app):
         if not condition:
             errors[key] = message
 
-    for key in ("last_name", "first_name", "region", "city", "phone", "email", "telegram"):
+    for key in ("last_name", "first_name", "middle_name", "region", "city", "phone", "email", "telegram"):
         require(bool((getattr(app, key) or "").strip()), key)
     for key in ("phone", "parent_phone"):
         try:
