@@ -1,0 +1,8 @@
+<ol>
+  {% for row in ranked_profiles %}
+    <li class="text-break">
+      {{ row.name_snapshot|default:row.profile.name }} — {{ row.city_snapshot|default:row.profile.final_city }}
+      {% if row.justification %}<p><strong>Обоснование выбора</strong><br>{{ row.justification|linebreaksbr }}</p>{% endif %}
+    </li>
+  {% empty %}<li>Не выбраны</li>{% endfor %}
+</ol>
