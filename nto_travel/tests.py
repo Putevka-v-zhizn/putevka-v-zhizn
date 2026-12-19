@@ -221,13 +221,27 @@ class NtoTravelTests(TestCase):
         app.finalist_declared = app.parent_contact_declared = False
         app.nto_goal = 'Цель ' * 1000
         app.achievements = ['Достижение ' * 100]
-        app.preparation_methods = []
         validate_submission(app)
         app.is_adult = False
         with self.assertRaises(ValidationError) as raised:
             validate_submission(app)
         self.assertIn('parent_name', raised.exception.message_dict)
         self.assertIn('parent_phone', raised.exception.message_dict)
+
+    def test_submission_requires_an_available_preparation_method(self):
+        app = self.filled_application()
+        app.preparation_methods = []
+        app.save(update_fields=["preparation_methods"])
+        with self.assertRaises(ValidationError) as error:
+            submit_application(app.pk, self.user, consent_confirmed=True)
+        self.assertIn("preparation_methods", error.exception.message_dict)
+        app.refresh_from_db()
+        self.assertEqual(app.status, NtoApplication.Status.DRAFT)
+
+        app.preparation_methods = ["self_study"]
+        app.save(update_fields=["preparation_methods"])
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        self.assertEqual(submitted.status, NtoApplication.Status.SUBMITTED)
 
     def test_participant_fields_are_disabled_when_saving_is_unavailable(self):
         select_program(self.user, 'nto')

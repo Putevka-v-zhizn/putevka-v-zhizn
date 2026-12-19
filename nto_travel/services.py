@@ -113,7 +113,7 @@ def validate_submission(app):
         values = getattr(app, key)
         require(isinstance(values, list) and 1 <= len(values) <= 5 and all(isinstance(v, str) and bool(v.strip()) for v in values), key)
     require(isinstance(app.achievements, list) and 1 <= len(app.achievements) <= 5 and all(isinstance(v, str) and bool(v.strip()) for v in app.achievements), "achievements")
-    require(_valid_list(app.preparation_methods, PREPARATION_CHOICES), "preparation_methods")
+    require(_valid_list(app.preparation_methods, PREPARATION_CHOICES) and bool(app.preparation_methods), "preparation_methods", "Отметь хотя бы один доступный способ подготовки.")
     for key in ("olympiad_plans", "preparation_details", "nto_goal", "admission_without_trip"):
         require(bool((getattr(app, key) or "").strip()), key)
     require(app.refused_olympiads is not None, "refused_olympiads")
