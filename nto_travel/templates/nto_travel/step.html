@@ -33,6 +33,10 @@
   {% if first_profile %}
     <p class="alert alert-info text-break">Первым приоритетом для поездки на заключительный этап ты выбрал(а) профиль „<strong>{{ first_profile.name_snapshot|default:first_profile.profile.name }}</strong>“. Заключительный этап по этому профилю пройдёт в городе <strong>{{ first_profile.city_snapshot|default:first_profile.profile.final_city }}</strong>. В этом разделе ответь на вопросы о поездке именно на этот профиль.</p>
   {% endif %}
+  {% if step == 'finance' %}
+    <p>Фонд учитывает, могут ли семья, школа или регион оплатить поездку. Приоритет получают участники, у которых нет других источников оплаты.</p>
+    <p>Доходы и расходы можно указать приблизительно. Опирайся на то, что тебе известно.</p>
+  {% endif %}
   {% if not editable %}<div class="alert alert-warning">Сейчас заявка доступна только для просмотра.</div>{% endif %}
   <form method="post" novalidate{% if step == 'finance' %} id="nto-finance"{% endif %}>
     <p class="text-muted"><span class="text-danger">*</span> — обязательно для отправки. Неполный черновик можно сохранить. Если опыта участия в олимпиадах пока нет, так и напиши в ответе.</p>
@@ -49,6 +53,7 @@
             {{ field }}
             <button class="btn btn-outline-secondary" type="button" data-ticket-delta="500" aria-label="Увеличить стоимость на 500 рублей">+500</button>
           </div>
+          <p class="form-text">Посмотри цены на билеты на даты финала в любом агрегаторе. Сравни несколько вариантов и укажи среднюю стоимость поездки туда и обратно.</p>
         {% else %}{{ field }}{% endif %}
         {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
         {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
