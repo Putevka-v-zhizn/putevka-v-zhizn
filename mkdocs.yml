@@ -56,7 +56,6 @@ validation:
 nav:
   - Проект:
       - Обзор: index.md
-      - Семья и доход — проект первой итерации: family-income-design.md
   - Разработка:
       - Локальный запуск: quickstart.md
       - Инструменты MCP: development-mcp-tools.md

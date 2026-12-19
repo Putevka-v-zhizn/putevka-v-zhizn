@@ -128,7 +128,7 @@ docker compose logs -f web
 docker compose logs -f db
 ```
 
-Dozzle доступен локально:
+Dozzle (ui для отображения логов) доступен локально:
 
 ```text
 http://127.0.0.1:8080

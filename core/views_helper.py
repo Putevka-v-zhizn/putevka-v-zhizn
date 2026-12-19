@@ -1,4 +1,3 @@
-# app/views_helpers.py
 from django.shortcuts import redirect
 from django.urls import reverse
 import logging
