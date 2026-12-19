@@ -19,6 +19,9 @@
     <a class="nav-link {% if step == 'motivation' %}active{% endif %}" href="{% url 'nto_travel:apply_step' campaign.slug 'motivation' %}">3. Мотивация</a>
     <a class="nav-link" href="{% url 'nto_travel:review' campaign.slug %}">4. Проверка</a>
   </nav>
+  {% if step == 'personal' and editable %}
+    <p>Отвечай честно и подробно, опираясь на то, что тебе известно. Не пытайся угадать ответ или приукрасить ситуацию. Фонд может попросить документы, которые подтвердят указанные сведения.</p>
+  {% endif %}
   {% if first_profile %}
     <p class="alert alert-info text-break">Первым приоритетом для поездки на заключительный этап ты выбрал(а) профиль „<strong>{{ first_profile.name_snapshot|default:first_profile.profile.name }}</strong>“. Заключительный этап по этому профилю пройдёт в городе <strong>{{ first_profile.city_snapshot|default:first_profile.profile.final_city }}</strong>. В этом разделе ответь на вопросы о поездке именно на этот профиль.</p>
   {% endif %}
