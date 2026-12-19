@@ -183,13 +183,11 @@ def review_application(application_id, actor, action, *, comment="", due_at=None
         app.status = NtoApplication.Status.CLARIFICATION
         app.clarification_due_at = due_at
         app.public_comment = comment
-        message = f"Заявка НТО возвращена на уточнение до {timezone.localtime(due_at):%d.%m.%Y %H:%M}. Комментарий: {comment}"
     elif action == "approve":
         app.status = NtoApplication.Status.APPROVED
         app.decided_by = actor
         app.decided_at = timezone.now()
         app.public_comment = comment
-        message = "Заявка на поддержку поездки НТО одобрена. Подробности в личном кабинете."
     elif action == "reject":
         if not comment:
             raise ValidationError("Укажите причину отказа.")
@@ -197,12 +195,13 @@ def review_application(application_id, actor, action, *, comment="", due_at=None
         app.decided_by = actor
         app.decided_at = timezone.now()
         app.public_comment = comment
-        message = "По заявке на поддержку поездки НТО принято решение. Подробности в личном кабинете."
     else:
         raise ValidationError("Неизвестное действие.")
     app.save()
     _event(app, actor, action, old_status, comment)
-    _notify(app.user, message, app, sender=actor)
+    if action == "clarify":
+        message = f"Заявка НТО возвращена на уточнение до {timezone.localtime(due_at):%d.%m.%Y %H:%M}. Комментарий: {comment}"
+        _notify(app.user, message, app, sender=actor)
     return app
 
 

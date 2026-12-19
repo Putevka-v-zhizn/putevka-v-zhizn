@@ -398,6 +398,7 @@ class NtoTravelTests(TestCase):
         submit_application(app.pk, self.user, consent_confirmed=True)
         due = timezone.now() + timedelta(days=3)
         review_application(app.pk, self.staff, "clarify", comment="Уточните поездку", due_at=due)
+        self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 2)
         self.campaign.closes_at = timezone.now() - timedelta(seconds=1)
         self.campaign.save()
         app = submit_application(app.pk, self.user, consent_confirmed=True)
@@ -406,7 +407,15 @@ class NtoTravelTests(TestCase):
         self.assertEqual(app.status, NtoApplication.Status.REJECTED)
         with self.assertRaises(ValidationError):
             review_application(app.pk, self.staff, "approve")
-        self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 4)
+        self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 3)
+
+    def test_approval_is_saved_without_notifying_participant(self):
+        app = self.filled_application()
+        submit_application(app.pk, self.user, consent_confirmed=True)
+        approved = review_application(app.pk, self.staff, "approve")
+        self.assertEqual(approved.status, NtoApplication.Status.APPROVED)
+        self.assertTrue(app.events.filter(action="approve", actor=self.staff).exists())
+        self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 1)
 
     def test_import_preview_and_repeat_keeps_snapshots(self):
         book = Workbook()
