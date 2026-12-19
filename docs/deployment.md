@@ -653,13 +653,7 @@ docker compose version
 
 ## AI-worker
 
-Workflow:
-
-```text
-.github/workflows/deploy-ai-service.yml
-```
-
-Этот workflow запускается вручную и деплоит AI-worker через `docker-compose.ai.yml`.
+Для отдельных воркеров используй инструкции [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md). Для production overlay и отката смотри [логи production](production-logging.md).
 
 ## Документация
 
@@ -671,12 +665,29 @@ Workflow:
 
 Workflow документации собирает сайт на Material for MkDocs из `docs/` и публикует результат в GitHub Pages. Поиск строится во время сборки и работает в браузере без внешнего сервиса.
 
-Локальный preview:
+Строгая сборка и локальный предпросмотр из корня репозитория после [создания виртуального окружения](quickstart.md#8-docker):
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-docs.txt
+.\.venv\Scripts\python.exe -m mkdocs build --strict
 .\.venv\Scripts\python.exe -m mkdocs serve
 ```
+
+### Публичный предпросмотр из PR
+
+При открытии или обновлении PR с изменениями в `docs/`, `mkdocs.yml` или
+`requirements-docs.txt` джоба **Build docs preview** собирает MkDocs из текущего
+коммита. После публикации GitHub Actions добавляет в PR комментарий
+со ссылкой на публичный сайт, например `https://putevka-v-zhizn.github.io/docs-previews/pr-123/`.
+При обновлении PR сайт остаётся по тому же адресу, а бот обновляет комментарий
+с номером опубликованного коммита.
+
+[Репозиторий предпросмотров](https://github.com/Putevka-v-zhizn/docs-previews)
+проверяет открытые PR по расписанию и публикует обновившиеся версии на GitHub Pages.
+Если подходящих изменений или артефактов сборки нет, новые версии не публикуются.
+Публикация может занять несколько минут после завершения проверки в PR.
+Исходный репозиторий и сайт предпросмотров не обмениваются секретами.
+Для PR из форков GitHub может потребовать одобрить запуск проверки в исходном PR.
 
 ## Статистика запросов PostgreSQL в production
 

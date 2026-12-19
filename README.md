@@ -20,6 +20,13 @@
 - Docker  
 - Bootstrap  
 
+## Документация
+
+- [Сайт документации](https://putevka-v-zhizn.github.io/putevka-v-zhizn/)
+- [Локальный запуск](docs/quickstart.md) и [пример переменных окружения](env_example.md)
+- [AI-сервис](docs/ai-service.md), [Telegram-сервис](docs/telegram-service.md) и [закрытый MCP](docs/development-mcp.md)
+- [Деплой](docs/deployment.md), [топология production](docs/production-topology.md), [логи](docs/production-logging.md) и [резервные копии](docs/backups.md)
+
 ## 🤝 Участие
 
 Проект **активно развивается руками выпускников и участников программы**, среди которых наибольшую активность показывает :

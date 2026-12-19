@@ -1,0 +1,66 @@
+name: Comment with the docs preview
+
+on:
+  workflow_run:
+    workflows: [Build docs preview]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: docs-preview-comment-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      HEAD_REPOSITORY_ID: ${{ github.event.workflow_run.head_repository.id }}
+    steps:
+      - name: Post the link once the current revision is public
+        run: |
+          artifacts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" \
+            --jq '.artifacts[] | select(.expired == false) | .name')
+          mapfile -t matches < <(grep -Ex "docs-preview-pr-[1-9][0-9]*-attempt-$RUN_ATTEMPT" <<< "$artifacts")
+          test "${#matches[@]}" -eq 1
+          [[ "${matches[0]}" =~ ^docs-preview-pr-([1-9][0-9]*)-attempt-[1-9][0-9]*$ ]]
+          number=${BASH_REMATCH[1]}
+
+          expected=$(printf 'open\t%s\t%s' "$HEAD_SHA" "$HEAD_REPOSITORY_ID")
+          preview="https://putevka-v-zhizn.github.io/docs-previews/pr-$number/"
+          for attempt in {1..36}; do
+            actual=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" \
+              --jq '[.state, .head.sha, .head.repo.id] | @tsv')
+            if [[ "$actual" != "$expected" ]]; then
+              echo 'PR closed or updated. Skipping comment.'
+              exit 0
+            fi
+            published=$(curl -fsS --max-time 10 "${preview}revision.txt?run=$RUN_ID-$RUN_ATTEMPT-$attempt" 2>/dev/null || true)
+            if [[ "$published" == "$HEAD_SHA" ]]; then
+              break
+            fi
+            if [[ "$attempt" == 36 ]]; then
+              echo '::error::The current PR revision has not been published.'
+              exit 1
+            fi
+            sleep 25
+          done
+
+          marker='<!-- mkdocs-preview -->'
+          body=$(printf '%s\n**Предпросмотр документации**\n\n[Открыть сайт MkDocs](%s) · коммит `%s`' "$marker" "$preview" "${HEAD_SHA:0:7}")
+          comments="repos/$GITHUB_REPOSITORY/issues/$number/comments"
+          comment=$(gh api --paginate --slurp "$comments" |
+            jq -r '[.[][] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- mkdocs-preview -->")))] | first | .id // empty')
+          if [[ -n "$comment" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" -f "body=$body" --jq .html_url
+          else
+            gh api --method POST "$comments" -f "body=$body" --jq .html_url
+          fi

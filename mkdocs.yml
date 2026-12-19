@@ -49,16 +49,24 @@ markdown_extensions:
   - attr_list
   - md_in_html
 
+validation:
+  links:
+    anchors: warn
+
 nav:
   - Проект:
       - Обзор: index.md
-      - Ультимативный гайд запуска: quickstart.md
-      - Локальная разработка: development.md
+  - Разработка:
+      - Локальный запуск: quickstart.md
+      - Инструменты MCP: development-mcp-tools.md
   - Сервисы:
       - AI-сервис: ai-service.md
+      - Telegram-сервис: telegram-service.md
       - Закрытый MCP: development-mcp.md
-      - Инструменты MCP: development-mcp-tools.md
+  - Эксплуатация:
       - Деплой: deployment.md
       - Топология production: production-topology.md
+      - Логи production: production-logging.md
+      - Резервные копии PostgreSQL: backups.md
 
-not_in_nav: backups.md
+not_in_nav: development.md
