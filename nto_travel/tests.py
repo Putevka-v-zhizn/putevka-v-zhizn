@@ -79,34 +79,26 @@ class NtoTravelTests(TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(rows, [{"external_code": "robot", "name": "=текст", "final_city": "Томск"}])
 
-    def test_history_separates_access_events_and_escapes_comments(self):
+    def test_audit_visible_only_in_django_admin(self):
         app = create_application(self.user, self.campaign)
         self.staff.groups.add(Group.objects.get(name="Проверяющий НТО"))
-        self.staff.first_name = "Анна"
-        self.staff.last_name = "Иванова"
-        self.staff.save()
+        event = NtoApplicationEvent.objects.create(
+            application=app, action="clarify", actor=self.staff,
+            old_status="submitted", new_status="clarification", comment="Внутренняя запись аудита",
+        )
         self.client.force_login(self.staff)
-        first = NtoApplicationEvent.objects.create(application=app, action="submitted", actor=self.user, old_status="draft", new_status="submitted")
-        second = NtoApplicationEvent.objects.create(application=app, action="clarify", actor=self.staff, old_status="submitted", new_status="clarification", comment="Первая строка\n<script>alert(1)</script>")
-        NtoApplicationEvent.objects.filter(pk__in=[first.pk, second.pk]).update(created_at=first.created_at)
-        NtoApplicationEvent.objects.bulk_create([
-            NtoApplicationEvent(application=app, action="staff_view", actor=self.staff)
-            for _ in range(55)
-        ])
-        NtoApplicationEvent.objects.create(application=app, action="export")
-        response = self.client.get(reverse("nto_staff:detail", args=[self.campaign.slug, app.pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual([row["label"] for row in response.context["events"]], ["Запрошено уточнение", "Заявка отправлена"])
-        self.assertEqual(response.context["access_count"], 57)
-        self.assertEqual(len(response.context["access_events"]), 50)
-        self.assertContains(response, "Анна Иванова")
-        self.assertContains(response, self.user.username)
-        self.assertContains(response, "Система")
-        self.assertContains(response, "Подана → На уточнении")
-        self.assertContains(response, "Первая строка\n&lt;script&gt;alert(1)&lt;/script&gt;")
-        self.assertNotContains(response, "<script>alert(1)</script>")
-        self.assertNotContains(response, "<details open")
-        self.assertContains(response, "Показаны последние 50 из 57 событий.")
+        detail = self.client.get(reverse("nto_staff:detail", args=[self.campaign.slug, app.pk]))
+        self.assertNotContains(detail, event.comment)
+        self.assertNotContains(detail, "Просмотры и выгрузки")
+        self.assertContains(detail, "Прочитано мной")
+        self.assertTrue(app.events.filter(action="staff_view").exists())
+
+        audit_url = reverse("admin:nto_travel_ntoapplicationevent_change", args=[event.pk])
+        self.assertEqual(self.client.get(audit_url).status_code, 403)
+        self.staff.is_superuser = True
+        self.staff.save(update_fields=["is_superuser"])
+        self.assertContains(self.client.get(audit_url), event.comment)
+        self.assertEqual(self.client.post(audit_url, {"comment": "Изменено"}).status_code, 403)
 
     def test_all_event_actions_have_readable_labels(self):
         from .presentation import EVENT_LABELS, event_rows

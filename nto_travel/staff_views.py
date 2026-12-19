@@ -16,7 +16,7 @@ from openpyxl import Workbook
 from .forms import ClarificationForm, DecisionForm, ProfileImportForm, PersonalForm, FinanceForm, MotivationForm, ProfileRankingForm, ReviewForm
 from .exporting import application_workbook
 from .models import NtoApplication, NtoApplicationEvent, NtoCampaign, NtoProfile, NtoProfileImport
-from .presentation import LABELS, answer_rows, event_rows
+from .presentation import LABELS, answer_rows
 from .services import apply_profile_import, parse_profile_workbook, review_application, save_ranked_profiles
 from .reviewing import REVIEW_FIELDS, ReviewConflict, mark_read, save_review
 
@@ -154,13 +154,8 @@ def _render_detail(request, app, review_form=None, status=200):
     review = getattr(app, "review", None)
     if review_form is None:
         review_form = ReviewForm(initial={**({key: getattr(review, key) for key in REVIEW_FIELDS} if review else {}), "version": review.version if review else 0}, auto_id="review_%s")
-    events = app.events.select_related("actor").order_by("-created_at", "-pk")
-    access_events = events.filter(action__in=["staff_view", "export"])
-    history_events = events.exclude(action__in=["staff_view", "export"])
     return render(request, "nto_travel/staff_detail.html", {
         "application": app, "ranked_profiles": app.ranked_profiles.all(),
-        "events": event_rows(history_events[:50]), "history_count": history_events.count(),
-        "access_events": event_rows(access_events[:50]), "access_count": access_events.count(),
         "clarification_form": ClarificationForm(auto_id="clarification_%s"),
         "decision_form": DecisionForm(auto_id="decision_%s"), "answer_rows": answer_rows(app), "suppress_analytics": True,
         "review_form": review_form, "review": review, "read_marks": app.read_marks.select_related("user"),

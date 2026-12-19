@@ -1,6 +1,29 @@
 from django.contrib import admin
 
-from .models import NtoCampaign, NtoConsentRevision, NtoProfile
+from .models import NtoApplicationEvent, NtoCampaign, NtoConsentRevision, NtoProfile
+from .presentation import EVENT_LABELS
+
+
+@admin.register(NtoApplicationEvent)
+class NtoApplicationEventAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "application_id", "event_label", "actor")
+    list_filter = ("action", "created_at")
+    search_fields = ("=application__id", "actor__username")
+    fields = ("created_at", "application", "actor", "event_label", "old_status", "new_status", "comment")
+    readonly_fields = fields
+
+    @admin.display(description="Событие", ordering="action")
+    def event_label(self, obj):
+        return EVENT_LABELS.get(obj.action, obj.action)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class NtoManageAdmin(admin.ModelAdmin):

@@ -117,10 +117,11 @@ class NtoReviewingTests(TestCase):
         app = self.app()
         review = save_review(app.pk, self.staff, self.data())
         self.assertEqual(review.version, 1)
-        self.assertEqual(app.read_marks.count(), 1)
-        read_at = app.read_marks.get().read_at
+        self.assertFalse(app.read_marks.exists())
         self.assertEqual(app.events.filter(action="review_saved").count(), 1)
         save_review(app.pk, self.staff, self.data(version=1))
+        mark_read(app.pk, self.staff)
+        read_at = app.read_marks.get().read_at
         mark_read(app.pk, self.staff)
         self.assertEqual(app.events.filter(action="review_saved").count(), 1)
         self.assertEqual(app.events.filter(action="marked_read").count(), 1)
@@ -128,7 +129,7 @@ class NtoReviewingTests(TestCase):
         updated = save_review(app.pk, self.colleague, self.data(version=1, criticality=3, criticality_reason="Другое обоснование"))
         self.assertEqual(updated.author, self.colleague)
         self.assertEqual(updated.version, 2)
-        self.assertEqual(app.read_marks.count(), 2)
+        self.assertEqual(app.read_marks.count(), 1)
         event = app.events.filter(action="review_saved").first()
         self.assertIn("Было: 4\nСтало: 3", event.comment)
         self.assertIn("Высокая стоимость поездки", event.comment)
@@ -230,6 +231,7 @@ class NtoReviewingTests(TestCase):
     def test_participant_cannot_see_review_and_export_uses_numbers_and_text(self):
         app = self.app(user=self.user)
         save_review(app.pk, self.staff, self.data(criticality_reason="=SECRET()", motivation_reason="<script>private</script>"))
+        mark_read(app.pk, self.staff)
         select_program(self.user, "nto")
         self.client.force_login(self.user)
         for name in ("application", "review"):
@@ -260,6 +262,7 @@ class NtoReviewingTests(TestCase):
         app.clarification_due_at = timezone.now()+timedelta(days=1)
         app.save()
         review = save_review(app.pk, self.staff, self.data())
+        mark_read(app.pk, self.staff)
         submit_application(app.pk, self.user, consent_confirmed=True)
         self.staff.groups.add(Group.objects.get(name="Администратор НТО"))
         self.client.force_login(self.staff)

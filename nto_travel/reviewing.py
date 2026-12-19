@@ -66,5 +66,4 @@ def save_review(application_id, user, data):
         review.full_clean()
         review.save()
         NtoApplicationEvent.objects.create(application=app, actor=user, action="review_saved", old_status=app.status, new_status=app.status, comment=comment)
-    _mark_read(app, user)
     return current if not changed else review
