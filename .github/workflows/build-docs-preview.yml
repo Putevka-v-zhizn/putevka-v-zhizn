@@ -1,9 +1,13 @@
 name: Build docs preview
-run-name: Docs preview for PR #${{ github.event.pull_request.number }}
+run-name: "Docs preview for PR #${{ github.event.pull_request.number }}"
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    paths:
+      - 'docs/**'
+      - 'mkdocs.yml'
+      - 'requirements-docs.txt'
 
 permissions:
   contents: read
