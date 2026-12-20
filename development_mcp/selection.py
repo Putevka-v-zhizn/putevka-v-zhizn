@@ -21,6 +21,23 @@ class CaseListQuery:
     limit: int
 
 
+@dataclass(frozen=True)
+class _NumericFilterRange:
+    minimum: int | float | None
+    maximum: int | float | None
+
+    @classmethod
+    def from_mapping(cls, value):
+        return cls(minimum=value.get("min"), maximum=value.get("max"))
+
+    def as_mapping(self):
+        return {
+            key: bound
+            for key, bound in (("min", self.minimum), ("max", self.maximum))
+            if bound is not None
+        }
+
+
 def normalize_filters(program, filters):
     available = case_filters(program)
     if filters is None:
@@ -46,9 +63,10 @@ def normalize_filters(program, filters):
                     raise InvalidFilters()
                 if definition.kind == "count" and (type(bound) is not int or bound < 0):
                     raise InvalidFilters()
-            if value.get("min", -math.inf) > value.get("max", math.inf):
+            bounds = _NumericFilterRange.from_mapping(value)
+            if bounds.minimum is not None and bounds.maximum is not None and bounds.minimum > bounds.maximum:
                 raise InvalidFilters()
-            value = {key: value[key] for key in ("min", "max") if key in value}
+            value = bounds.as_mapping()
         result[name] = value
     return dict(sorted(result.items()))
 
@@ -114,10 +132,11 @@ def list_query(selection: CaseListQuery):
             conditions.append(sql.SQL("({}) = %s").format(expression))
             params.append(value)
         else:
-            for key, operator in (("min", ">="), ("max", "<=")):
-                if key in value:
+            bounds = _NumericFilterRange.from_mapping(value)
+            for bound, operator in ((bounds.minimum, ">="), (bounds.maximum, "<=")):
+                if bound is not None:
                     conditions.append(sql.SQL("{} {} %s").format(expression, sql.SQL(operator)))
-                    params.append(value[key])
+                    params.append(bound)
     if conditions:
         query += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(conditions)
     query += sql.SQL(" ORDER BY r.id LIMIT %s OFFSET %s")
