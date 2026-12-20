@@ -2,6 +2,7 @@ from symtable import Class
 
 from django.contrib import admin
 
+from Putevka.utils.admin import SingleInstructionAdmin
 from review_by_tutor.models import Interview, TestAssignment, InterviewPreparation, InterviewTemplate, TestTemplate, \
     TestingInstruction
 
@@ -51,14 +52,4 @@ class TestTemplateAdmin(admin.ModelAdmin):
     list_display = ("title", "is_active", "created_at")
 
 
-@admin.register(TestingInstruction)
-class TestingInstructionAdmin(admin.ModelAdmin):
-    list_display = ("title", "is_active", "updated_at")
-    list_filter = ("is_active",)
-    search_fields = ("title", "text", "url")
-    ordering = ("-updated_at",)
-
-    def has_add_permission(self, request):
-        if TestingInstruction.objects.exists():
-            return False
-        return super().has_add_permission(request)
+admin.site.register(TestingInstruction, SingleInstructionAdmin)

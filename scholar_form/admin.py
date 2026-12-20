@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.models import User
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+from Putevka.utils.admin import SingleInstructionAdmin
 from scholar_form.forms import UserInfoForm
 from scholar_form.models import UserInfo, ScholarVideo, UserPersonalData, VideoInstruction, InterviewInstruction
 
@@ -29,27 +30,7 @@ class UserPersonalDataInline(admin.StackedInline):
     model = UserPersonalData
 
 
-@admin.register(VideoInstruction)
-class VideoInstructionAdmin(admin.ModelAdmin):
-    list_display = ("title", "is_active", "updated_at")
-    list_filter = ("is_active",)
-    search_fields = ("title", "text", "url")
-    ordering = ("-updated_at",)
-
-    def has_add_permission(self, request):
-        if VideoInstruction.objects.exists():
-            return False
-        return super().has_add_permission(request)
+admin.site.register(VideoInstruction, SingleInstructionAdmin)
 
 
-@admin.register(InterviewInstruction)
-class InterviewInstructionAdmin(admin.ModelAdmin):
-    list_display = ("title", "is_active", "updated_at")
-    list_filter = ("is_active",)
-    search_fields = ("title", "text", "url")
-    ordering = ("-updated_at",)
-
-    def has_add_permission(self, request):
-        if InterviewInstruction.objects.exists():
-            return False
-        return super().has_add_permission(request)
+admin.site.register(InterviewInstruction, SingleInstructionAdmin)

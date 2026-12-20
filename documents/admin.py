@@ -2,20 +2,11 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
+from Putevka.utils.admin import SingleInstructionAdmin
 from .models import Document, DocumentInstruction, DocumentType, DocTemplate
 
 
-@admin.register(DocumentInstruction)
-class DocumentInstructionAdmin(admin.ModelAdmin):
-    list_display = ("title", "is_active", "updated_at")
-    list_filter = ("is_active",)
-    search_fields = ("title", "text", "url")
-    ordering = ("-updated_at",)
-
-    def has_add_permission(self, request):
-        if DocumentInstruction.objects.exists():
-            return False
-        return super().has_add_permission(request)
+admin.site.register(DocumentInstruction, SingleInstructionAdmin)
 
 
 @admin.register(DocumentType)
