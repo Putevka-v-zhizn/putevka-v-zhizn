@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from .schema import PROGRAMS, TABLES
@@ -117,6 +118,14 @@ def validate_bundle(bundle):
     return bundle
 
 
+@dataclass
+class _ChunkState:
+    total: int
+    encoding: str
+    offset: int = 0
+    chunks: list[str] = field(default_factory=list)
+
+
 class Collector:
     """Reassemble full fields without losing text at page boundaries."""
 
@@ -154,15 +163,15 @@ class Collector:
                     value, offset, total = item['value'], item['offset'], item['total_characters']
                     if not isinstance(value, str) or len(value) > 10000 or type(offset) is not int or type(total) is not int or total < 0 or (total and not value):
                         raise BundleError('invalid_text_chunk')
-                    state = self.parts.setdefault((token, name), [0, total, item['encoding'], []])
-                    if offset != state[0] or total != state[1] or item['encoding'] != state[2] or offset + len(value) > total:
+                    state = self.parts.setdefault((token, name), _ChunkState(total=total, encoding=item['encoding']))
+                    if offset != state.offset or total != state.total or item['encoding'] != state.encoding or offset + len(value) > total:
                         raise BundleError('incomplete_text')
-                    state[0] += len(value)
-                    state[3].append(value)
+                    state.offset += len(value)
+                    state.chunks.append(value)
                     self.character_count += len(value)
-                    if state[0] == total:
-                        text = ''.join(state[3])
-                        record['fields'][name] = loads(text) if state[2] == 'json' else text
+                    if state.offset == total:
+                        text = ''.join(state.chunks)
+                        record['fields'][name] = loads(text) if state.encoding == 'json' else text
                         del self.parts[(token, name)]
                 elif item['encoding'] == 'scalar':
                     _json_value(item['value'])
