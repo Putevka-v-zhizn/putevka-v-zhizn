@@ -11,7 +11,7 @@ from review_by_tutor.views import _staff_check
 from scholar_form.models import UserInfo
 
 from .forms import (
-    FamilyIncomeCaseStaffForm,
+    FamilyIncomeCaseForm,
     FamilyIncomeCaseRevisionForm,
     FamilyIncomeDocumentReviewForm,
     IncomeEvidenceStaffForm,
@@ -97,7 +97,7 @@ def _render_page(
         {
             "user_obj": user_obj,
             "case": case,
-            "case_form": case_form or FamilyIncomeCaseStaffForm(instance=case),
+            "case_form": case_form or FamilyIncomeCaseForm(instance=case),
             "sections": _document_sections(
                 case,
                 review_form_with_error=review_form_with_error,
@@ -168,7 +168,7 @@ def _reopen_case(request, user_obj, case):
 
 
 def _update_case(request, user_obj, case):
-    case_form = FamilyIncomeCaseStaffForm(request.POST, instance=case)
+    case_form = FamilyIncomeCaseForm(request.POST, instance=case)
     if case_form.is_valid():
         case_form.save()
         messages.success(request, "Состав и характеристика семьи сохранены.")

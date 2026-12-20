@@ -36,10 +36,6 @@ class FamilyIncomeCaseForm(forms.ModelForm):
                 field.widget.attrs.setdefault("class", "form-control")
 
 
-class FamilyIncomeCaseStaffForm(FamilyIncomeCaseForm):
-    """Служебная форма без полей пользовательского расчёта."""
-
-
 class FamilyIncomeCaseRevisionForm(forms.Form):
     comment = forms.CharField(
         label="Что нужно доработать",
