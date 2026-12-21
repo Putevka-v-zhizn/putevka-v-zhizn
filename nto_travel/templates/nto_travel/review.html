@@ -15,7 +15,14 @@
       <div class="card mb-3"><div class="card-body">
         <h2 class="h6">Согласие на обработку персональных данных</h2>
         {% if application.campaign.consent_revision %}<div style="white-space: pre-wrap">{{ application.campaign.consent_revision.text }}</div>{% endif %}
-        <label><input type="checkbox" name="accept_consent" required> Даю согласие на обработку персональных данных для этой заявки</label>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="accept_consent" name="accept_consent" required>
+          <label class="form-check-label" for="accept_consent">Даю согласие на обработку персональных данных для этой заявки</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="accept_privacy_policy" name="accept_privacy_policy" required>
+          <label class="form-check-label" for="accept_privacy_policy">Согласен(-на) с <a href="https://disk.yandex.ru/d/I2-TWTBEYwWdXw" target="_blank" rel="noopener noreferrer">Политикой конфиденциальности</a></label>
+        </div>
       </div></div>
       <button class="btn btn-primary" type="submit">Отправить заявку</button>
     </form>

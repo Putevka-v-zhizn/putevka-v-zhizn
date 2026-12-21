@@ -108,7 +108,12 @@ def review(request, slug):
 def submit(request, slug):
     app = get_object_or_404(NtoApplication, campaign__slug=slug, user=request.user)
     try:
-        submit_application(app.pk, request.user, consent_confirmed=request.POST.get("accept_consent") == "on")
+        submit_application(
+            app.pk,
+            request.user,
+            consent_confirmed=request.POST.get("accept_consent") == "on",
+            privacy_policy_confirmed=request.POST.get("accept_privacy_policy") == "on",
+        )
     except ValidationError as exc:
         if hasattr(exc, "message_dict"):
             sections = [row['label'] for row in incomplete_sections(app) if row['errors']]
