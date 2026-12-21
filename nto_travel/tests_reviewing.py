@@ -263,7 +263,7 @@ class NtoReviewingTests(TestCase):
         app.save()
         review = save_review(app.pk, self.staff, self.data())
         mark_read(app.pk, self.staff)
-        submit_application(app.pk, self.user, consent_confirmed=True)
+        submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.staff.groups.add(Group.objects.get(name="Администратор НТО"))
         self.client.force_login(self.staff)
         response = self.client.get(self.url("edit", app))

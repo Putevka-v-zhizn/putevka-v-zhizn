@@ -233,14 +233,14 @@ class NtoTravelTests(TestCase):
         app.preparation_methods = []
         app.save(update_fields=["preparation_methods"])
         with self.assertRaises(ValidationError) as error:
-            submit_application(app.pk, self.user, consent_confirmed=True)
+            submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertIn("preparation_methods", error.exception.message_dict)
         app.refresh_from_db()
         self.assertEqual(app.status, NtoApplication.Status.DRAFT)
 
         app.preparation_methods = ["self_study"]
         app.save(update_fields=["preparation_methods"])
-        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(submitted.status, NtoApplication.Status.SUBMITTED)
 
     def test_participant_fields_are_disabled_when_saving_is_unavailable(self):
@@ -304,14 +304,14 @@ class NtoTravelTests(TestCase):
                 app.middle_name = value
                 app.save(update_fields=["middle_name"])
                 with self.assertRaises(ValidationError) as error:
-                    submit_application(app.pk, self.user, consent_confirmed=True)
+                    submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
                 self.assertIn("middle_name", error.exception.message_dict)
                 app.refresh_from_db()
                 self.assertEqual(app.status, NtoApplication.Status.DRAFT)
 
         app.middle_name = "—"
         app.save(update_fields=["middle_name"])
-        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(submitted.status, NtoApplication.Status.SUBMITTED)
         self.assertEqual(submitted.middle_name, "—")
 
@@ -320,11 +320,11 @@ class NtoTravelTests(TestCase):
         second = NtoProfile.objects.create(campaign=self.campaign, external_code="data", name="Анализ данных", final_city="Москва")
         row = NtoApplicationProfile.objects.create(application=app, profile=second, rank=2, justification="  ")
         with self.assertRaises(ValidationError) as error:
-            submit_application(app.pk, self.user, consent_confirmed=True)
+            submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertIn("2", error.exception.message_dict["profiles"][0])
         row.justification = "Изучаю статистику"
         row.save()
-        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(submitted.ranked_profiles.get(rank=2).justification, row.justification)
 
     def test_profile_answers_follow_ids_in_draft(self):
@@ -347,13 +347,13 @@ class NtoTravelTests(TestCase):
     def test_unique_draft_and_submission_snapshot_notification(self):
         app = self.filled_application()
         self.assertEqual(create_application(self.user, self.campaign).pk, app.pk)
-        submitted = submit_application(app.pk, self.user, consent_confirmed=True)
+        submitted = submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(submitted.status, NtoApplication.Status.SUBMITTED)
         self.assertEqual(submitted.final_city, "Томск")
         self.assertEqual(submitted.ranked_profiles.get().city_snapshot, "Томск")
         self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 1)
         with self.assertRaises(ValidationError):
-            submit_application(app.pk, self.user, consent_confirmed=True)
+            submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(NtoApplicationEvent.objects.filter(application=app, action="submitted").count(), 1)
 
     def test_both_phone_fields_and_submission_use_russian_validation(self):
@@ -405,17 +405,17 @@ class NtoTravelTests(TestCase):
         self.campaign.closes_at = timezone.now() - timedelta(seconds=1)
         self.campaign.save()
         with self.assertRaises(ValidationError):
-            submit_application(app.pk, self.user, consent_confirmed=True)
+            submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
 
     def test_review_is_final_and_clarification_can_outlive_campaign(self):
         app = self.filled_application()
-        submit_application(app.pk, self.user, consent_confirmed=True)
+        submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         due = timezone.now() + timedelta(days=3)
         review_application(app.pk, self.staff, "clarify", comment="Уточните поездку", due_at=due)
         self.assertEqual(UserNotification.objects.filter(recipient=self.user).count(), 2)
         self.campaign.closes_at = timezone.now() - timedelta(seconds=1)
         self.campaign.save()
-        app = submit_application(app.pk, self.user, consent_confirmed=True)
+        app = submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         self.assertEqual(app.status, NtoApplication.Status.SUBMITTED)
         app = review_application(app.pk, self.staff, "reject", comment="Недостаточно средств программы")
         self.assertEqual(app.status, NtoApplication.Status.REJECTED)
@@ -425,7 +425,7 @@ class NtoTravelTests(TestCase):
 
     def test_approval_is_saved_without_notifying_participant(self):
         app = self.filled_application()
-        submit_application(app.pk, self.user, consent_confirmed=True)
+        submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         approved = review_application(app.pk, self.staff, "approve")
         self.assertEqual(approved.status, NtoApplication.Status.APPROVED)
         self.assertTrue(app.events.filter(action="approve", actor=self.staff).exists())
@@ -442,7 +442,7 @@ class NtoTravelTests(TestCase):
         _, errors, _ = parse_profile_workbook(BytesIO(stream.getvalue()))
         self.assertTrue(errors)
         app = self.filled_application()
-        submit_application(app.pk, self.user, consent_confirmed=True)
+        submit_application(app.pk, self.user, consent_confirmed=True, privacy_policy_confirmed=True)
         batch = NtoProfileImport.objects.create(
             campaign=self.campaign, actor=self.staff, file_sha256="x" * 64,
             row_count=1, rows=[{"external_code": "robot", "name": "Роботы", "final_city": "Москва"}],
@@ -672,6 +672,24 @@ class NtoTravelTests(TestCase):
         self.assertNotContains(response, 'href="' + reverse("family_income:page") + '"')
         self.assertNotContains(response, 'href="' + reverse("documents_dashboard") + '"')
 
+    def test_submission_requires_both_agreements(self):
+        app = self.filled_application()
+        self.client.force_login(self.user)
+        submit_url = reverse("nto_travel:submit", args=[self.campaign.slug])
+        review = self.client.get(reverse("nto_travel:review", args=[self.campaign.slug]))
+        for field in ("accept_consent", "accept_privacy_policy"):
+            self.assertContains(review, f'name="{field}" required')
+            with self.subTest(field=field):
+                self.client.post(submit_url, {field: "on"})
+                app.refresh_from_db()
+                self.assertEqual(app.status, NtoApplication.Status.DRAFT)
+                self.assertIsNone(app.privacy_policy_accepted_at)
+        self.client.post(submit_url, {"accept_consent": "on", "accept_privacy_policy": "on"})
+        app.refresh_from_db()
+        self.assertEqual(app.status, NtoApplication.Status.SUBMITTED)
+        self.assertIsNotNone(app.consent_accepted_at)
+        self.assertEqual(app.privacy_policy_accepted_at, app.consent_accepted_at)
+
     def test_rendered_answers_and_submission_errors_are_visible(self):
         app = self.filled_application()
         self.assertEqual(FinanceForm(instance=app)["previous_final"].value(), "no")
@@ -681,7 +699,7 @@ class NtoTravelTests(TestCase):
         self.assertContains(finance, '<option value="no" selected>Нет</option>', html=True)
         app.nto_goal = ""
         app.save(update_fields=["nto_goal"])
-        response = self.client.post(reverse("nto_travel:submit", args=[self.campaign.slug]), {"accept_consent": "on"}, follow=True)
+        response = self.client.post(reverse("nto_travel:submit", args=[self.campaign.slug]), {"accept_consent": "on", "accept_privacy_policy": "on"}, follow=True)
         self.assertContains(response, "Проверь разделы: Мотивация")
         step = self.client.get(reverse('nto_travel:apply_step', args=[self.campaign.slug, 'motivation']))
         self.assertContains(step, 'aria-invalid="true"')

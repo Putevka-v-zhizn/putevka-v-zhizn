@@ -158,6 +158,7 @@ class NtoApplication(models.Model):
     free_thoughts = models.TextField(blank=True)
     consent_revision = models.ForeignKey(NtoConsentRevision, on_delete=models.PROTECT, null=True, blank=True)
     consent_accepted_at = models.DateTimeField(null=True, blank=True)
+    privacy_policy_accepted_at = models.DateTimeField(null=True, blank=True)
     public_comment = models.TextField(blank=True)
     internal_note = models.TextField(blank=True)
     clarification_due_at = models.DateTimeField(null=True, blank=True)

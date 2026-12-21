@@ -141,7 +141,7 @@ def _notify(user, message, application, sender=None):
 
 
 @transaction.atomic
-def submit_application(application_id, actor, *, consent_confirmed):
+def submit_application(application_id, actor, *, consent_confirmed, privacy_policy_confirmed):
     app = NtoApplication.objects.select_for_update().select_related("campaign").get(pk=application_id, user=actor)
     now = timezone.now()
     if app.status == NtoApplication.Status.DRAFT:
@@ -154,6 +154,8 @@ def submit_application(application_id, actor, *, consent_confirmed):
         raise ValidationError("Эта заявка уже отправлена.")
     if not consent_confirmed or not app.campaign.consent_revision_id:
         raise ValidationError("Необходимо принять согласие на обработку данных.")
+    if not privacy_policy_confirmed:
+        raise ValidationError("Необходимо принять Политику конфиденциальности.")
     ranks = validate_submission(app)
     for row in ranks:
         row.name_snapshot = row.profile.name
@@ -166,6 +168,7 @@ def submit_application(application_id, actor, *, consent_confirmed):
     app.last_submitted_at = now
     app.consent_revision = app.campaign.consent_revision
     app.consent_accepted_at = now
+    app.privacy_policy_accepted_at = now
     app.save()
     _event(app, actor, "resubmitted" if old_status == NtoApplication.Status.CLARIFICATION else "submitted", old_status)
     _notify(actor, "Заявка на поддержку поездки НТО отправлена.", app)
