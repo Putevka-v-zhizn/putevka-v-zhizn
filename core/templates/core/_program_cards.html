@@ -2,7 +2,7 @@
 <div class="col-md-6"><div class="card h-100"><div class="card-body d-flex flex-column">
 <h2 class="h5">Поддержи таланты</h2><p>Программа фонда помогает школьникам подготовиться к поступлению в вуз и поддерживает их на старте студенческой жизни.</p>
 {% if preferences.main_enabled %}<p class="text-success">Подключена{% if preferences.active_program == 'main' %} · Текущая{% endif %}</p>{% endif %}
-{% if not application_submissions_open %}<p>Сейчас мы не набираем новых участников. Если ты ещё не в 11 классе, подпишись на рассылку, чтобы узнать о старте отбора. {% if preferences.main_enabled %}Твой черновик доступен, но отправка закрыта.{% endif %}</p>{% endif %}
+{% if not application_submissions_open %}<p>Сейчас мы не набираем новых участников. Если ты сейчас учишься в 9-м или 10-м классе, подпишись на рассылку, чтобы узнать о старте отбора. {% if preferences.main_enabled %}Твой черновик доступен, но отправка закрыта.{% endif %}</p>{% endif %}
 <div class="mt-auto d-flex flex-wrap gap-2">
 <a class="btn btn-outline-primary" href="https://putevka-v-zhizn.ru/">Узнать подробнее</a>
 {% if not application_submissions_open %}<a class="btn btn-primary" href="{% url 'announce' %}">Узнать о старте отбора</a>{% endif %}
