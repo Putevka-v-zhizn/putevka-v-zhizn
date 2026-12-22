@@ -1,11 +1,19 @@
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.models import User
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.db import IntegrityError, models
 
 from scholar_form.forms import UserInfoForm
-from scholar_form.models import UserInfo, ScholarVideo, UserPersonalData, VideoInstruction, InterviewInstruction
-
-from django.db import models
+from scholar_form.models import (
+    InterviewInstruction,
+    ScholarVideo,
+    Selection,
+    SelectionDirection,
+    UserInfo,
+    UserPersonalData,
+    VideoInstruction,
+)
 
 
 class UserAdmin(BaseUserAdmin):
@@ -53,3 +61,34 @@ class InterviewInstructionAdmin(admin.ModelAdmin):
         if InterviewInstruction.objects.exists():
             return False
         return super().has_add_permission(request)
+
+
+class SelectionDirectionAdmin(admin.ModelAdmin):
+    list_display = ("name", "code")
+    search_fields = ("name", "code")
+
+
+class SelectionAdmin(admin.ModelAdmin):
+    list_display = ("direction", "academic_year", "state", "opens_at", "closes_at")
+    list_filter = ("direction", "state")
+    list_select_related = ("direction",)
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except IntegrityError as error:
+            diagnostics = getattr(error.__cause__, "diag", None)
+            if getattr(diagnostics, "constraint_name", None) != "selection_published_no_overlap":
+                raise
+
+        # Django has rolled back the first save. Validate again to show the
+        # conflict with the season published by the concurrent transaction.
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+
+if settings.SELECTION_ADMIN_ENABLED:
+    admin.site.register(SelectionDirection, SelectionDirectionAdmin)
+    admin.site.register(Selection, SelectionAdmin)
