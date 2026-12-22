@@ -10,7 +10,7 @@ from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelatio
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, MaxValueValidator, URLValidator, FileExtensionValidator
-from django.db import models
+from django.db import models, router
 from django.utils import timezone
 
 from my_study.models import Subject
@@ -23,6 +23,49 @@ def validate_vk_id_url(value):
         raise ValidationError(
             "Разрешена только ссылка вида https://vk.com/id123456"
         )
+
+
+class SelectionSeason(models.Model):
+    class State(models.TextChoices):
+        DRAFT = "draft", "Черновик"
+        PUBLISHED = "published", "Опубликован"
+        ARCHIVED = "archived", "Архив"
+
+    academic_year = models.CharField("Учебный год", max_length=20, help_text="Например, 2026/2027")
+    opens_at = models.DateTimeField("Начало приёма")
+    closes_at = models.DateTimeField("Окончание приёма")
+    state = models.CharField("Состояние", max_length=20, choices=State.choices, default=State.DRAFT)
+
+    class Meta:
+        verbose_name = "Сезон основного отбора"
+        verbose_name_plural = "Сезоны основного отбора"
+        ordering = ["-opens_at", "-pk"]
+        constraints = [
+            models.CheckConstraint(
+                check=models.Q(closes_at__gt=models.F("opens_at")),
+                name="selection_season_ordered_window",
+            ),
+        ]
+
+    def __str__(self):
+        return self.academic_year
+
+    def clean(self):
+        if self.opens_at is None or self.closes_at is None:
+            return
+        if self.closes_at <= self.opens_at:
+            raise ValidationError({"closes_at": "Окончание приёма должно быть позже начала."})
+        if self.state != self.State.PUBLISHED:
+            return
+
+        using = router.db_for_write(type(self), instance=self)
+        published = type(self).objects.using(using).filter(
+            state=self.State.PUBLISHED,
+            opens_at__lt=self.closes_at,
+            closes_at__gt=self.opens_at,
+        )
+        if published.exclude(pk=self.pk).exists():
+            raise ValidationError("Окно приёма пересекается с окном другого опубликованного сезона.")
 
 
 class StaffNote(models.Model):

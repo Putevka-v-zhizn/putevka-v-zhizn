@@ -35,6 +35,7 @@ ALLOWED_HOSTS=localhost,127.0.0.1 # На сервере укажите доме�
 BASE_URL= # Base app URL, for example https://example.com
 CONTACT_EMAIL=talents@putevka-v-zhizn.ru # Shared address for participant questions
 APPLICATION_SUBMISSIONS_OPEN=true # Set to false to close final questionnaire submission
+SELECTION_SEASONS_ADMIN_ENABLED=true # Установите false и пересоздайте web-контейнер, чтобы скрыть раздел сезонов
 
 ## GPT
 
