@@ -27,25 +27,6 @@
 - [AI-сервис](docs/ai-service.md), [Telegram-сервис](docs/telegram-service.md) и [закрытый MCP](docs/development-mcp.md)
 - [Деплой](docs/deployment.md), [топология production](docs/production-topology.md), [логи](docs/production-logging.md) и [резервные копии](docs/backups.md)
 
-## Локальный запуск в Docker
-
-Для обычного запуска с Gunicorn используйте `docker compose up -d --build`.
-Для разработки с автоматической перезагрузкой используйте одну команду.
-
-```sh
-docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build
-```
-
-При сохранении загруженного Python-модуля Django перезапускает процесс разработки. Для просмотра правок шаблонов и CSS обновите страницу. Изменения логов, пользовательских загрузок и собранной статики перезагрузку не вызывают. В этом режиме обработчик уведомлений отключён, чтобы локальная разработка не рассылала уведомления.
-
-После изменения `requirements.txt` или `Dockerfile` пересоберите только локальный веб-сервис.
-
-```sh
-docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build --no-deps web
-```
-
-Для обычного режима используйте `docker compose up -d --build --no-deps web`. Чтобы включить в нём отправку уведомлений, задайте `RUN_BACKGROUND_WORKERS=true` в `.env`. В production и QA обработчик включён по умолчанию. Production использует Gunicorn и исходники из образа. Compose монтирует каталоги данных, логов и собранной статики.
-
 ## 🤝 Участие
 
 Проект **активно развивается руками выпускников и участников программы**, среди которых наибольшую активность показывает :

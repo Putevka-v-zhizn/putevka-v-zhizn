@@ -114,6 +114,22 @@ http://127.0.0.1:8000/admin/
 admin / admin
 ```
 
+### Автоматическая перезагрузка при разработке
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build
+```
+
+При сохранении загруженного Python-модуля Django перезапускает веб-процесс. Правки шаблонов и CSS видны после обновления страницы. Изменения в логах, пользовательских загрузках и собранной статике перезагрузку не вызывают. Обработчик уведомлений в этом режиме отключён.
+
+После изменения `requirements.txt` или `Dockerfile` пересобери только `web`. PostgreSQL продолжит работать.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build --no-deps web
+```
+
+В обычном режиме с Gunicorn используй `docker compose up -d --build --no-deps web`. В production и QA обработчик уведомлений включён по умолчанию. Production запускает Gunicorn с исходниками из образа и монтирует каталоги данных, логов и собранной статики.
+
 ## 4. Логи и диагностика
 
 Логи web-контейнера:
