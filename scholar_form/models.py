@@ -25,30 +25,33 @@ def validate_vk_id_url(value):
         )
 
 
-class SelectionSeason(models.Model):
+class Selection(models.Model):
     class State(models.TextChoices):
         DRAFT = "draft", "Черновик"
         PUBLISHED = "published", "Опубликован"
         ARCHIVED = "archived", "Архив"
 
+    direction = models.SlugField(
+        "Код направления", help_text="Используйте один код для всех отборов направления, например talents или nto."
+    )
     academic_year = models.CharField("Учебный год", max_length=20, help_text="Например, 2026/2027")
     opens_at = models.DateTimeField("Начало приёма")
     closes_at = models.DateTimeField("Окончание приёма")
     state = models.CharField("Состояние", max_length=20, choices=State.choices, default=State.DRAFT)
 
     class Meta:
-        verbose_name = "Сезон основного отбора"
-        verbose_name_plural = "Сезоны основного отбора"
+        verbose_name = "Отбор"
+        verbose_name_plural = "Отборы"
         ordering = ["-opens_at", "-pk"]
         constraints = [
             models.CheckConstraint(
                 check=models.Q(closes_at__gt=models.F("opens_at")),
-                name="selection_season_ordered_window",
+                name="selection_ordered_window",
             ),
         ]
 
     def __str__(self):
-        return self.academic_year
+        return f"{self.direction} — {self.academic_year}"
 
     def clean(self):
         if self.opens_at is None or self.closes_at is None:
@@ -60,12 +63,13 @@ class SelectionSeason(models.Model):
 
         using = router.db_for_write(type(self), instance=self)
         published = type(self).objects.using(using).filter(
+            direction=self.direction,
             state=self.State.PUBLISHED,
             opens_at__lt=self.closes_at,
             closes_at__gt=self.opens_at,
         )
         if published.exclude(pk=self.pk).exists():
-            raise ValidationError("Окно приёма пересекается с окном другого опубликованного сезона.")
+            raise ValidationError("Окно приёма пересекается с окном другого опубликованного отбора этого направления.")
 
 
 class StaffNote(models.Model):

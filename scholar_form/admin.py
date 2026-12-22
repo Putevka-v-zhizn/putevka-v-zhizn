@@ -8,7 +8,7 @@ from scholar_form.forms import UserInfoForm
 from scholar_form.models import (
     InterviewInstruction,
     ScholarVideo,
-    SelectionSeason,
+    Selection,
     UserInfo,
     UserPersonalData,
     VideoInstruction,
@@ -62,9 +62,9 @@ class InterviewInstructionAdmin(admin.ModelAdmin):
         return super().has_add_permission(request)
 
 
-class SelectionSeasonAdmin(admin.ModelAdmin):
-    list_display = ("academic_year", "state", "opens_at", "closes_at")
-    list_filter = ("state",)
+class SelectionAdmin(admin.ModelAdmin):
+    list_display = ("direction", "academic_year", "state", "opens_at", "closes_at")
+    list_filter = ("direction", "state")
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -74,7 +74,7 @@ class SelectionSeasonAdmin(admin.ModelAdmin):
             return super().changeform_view(request, object_id, form_url, extra_context)
         except IntegrityError as error:
             diagnostics = getattr(error.__cause__, "diag", None)
-            if getattr(diagnostics, "constraint_name", None) != "selection_season_published_no_overlap":
+            if getattr(diagnostics, "constraint_name", None) != "selection_published_no_overlap":
                 raise
 
         # Django has rolled back the first save. Validate again to show the
@@ -82,5 +82,5 @@ class SelectionSeasonAdmin(admin.ModelAdmin):
         return super().changeform_view(request, object_id, form_url, extra_context)
 
 
-if settings.SELECTION_SEASONS_ADMIN_ENABLED:
-    admin.site.register(SelectionSeason, SelectionSeasonAdmin)
+if settings.SELECTION_ADMIN_ENABLED:
+    admin.site.register(Selection, SelectionAdmin)

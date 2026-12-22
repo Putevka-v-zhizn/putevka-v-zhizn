@@ -5,10 +5,11 @@ from django.db import migrations, models
 
 def add_published_window_constraint(apps, schema_editor):
     if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("CREATE EXTENSION IF NOT EXISTS btree_gist")
         schema_editor.execute("""
-            ALTER TABLE scholar_form_selectionseason
-            ADD CONSTRAINT selection_season_published_no_overlap
-            EXCLUDE USING gist (tstzrange(opens_at, closes_at, '[)') WITH &&)
+            ALTER TABLE scholar_form_selection
+            ADD CONSTRAINT selection_published_no_overlap
+            EXCLUDE USING gist (direction WITH =, tstzrange(opens_at, closes_at, '[)') WITH &&)
             WHERE (state = 'published')
         """)
 
@@ -16,8 +17,8 @@ def add_published_window_constraint(apps, schema_editor):
 def remove_published_window_constraint(apps, schema_editor):
     if schema_editor.connection.vendor == "postgresql":
         schema_editor.execute("""
-            ALTER TABLE scholar_form_selectionseason
-            DROP CONSTRAINT selection_season_published_no_overlap
+            ALTER TABLE scholar_form_selection
+            DROP CONSTRAINT selection_published_no_overlap
         """)
 
 
@@ -29,22 +30,23 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
-            name='SelectionSeason',
+            name='Selection',
             fields=[
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
+                ('direction', models.SlugField(help_text='Используйте один код для всех отборов направления, например talents или nto.', verbose_name='Код направления')),
                 ('academic_year', models.CharField(help_text='Например, 2026/2027', max_length=20, verbose_name='Учебный год')),
                 ('opens_at', models.DateTimeField(verbose_name='Начало приёма')),
                 ('closes_at', models.DateTimeField(verbose_name='Окончание приёма')),
                 ('state', models.CharField(choices=[('draft', 'Черновик'), ('published', 'Опубликован'), ('archived', 'Архив')], default='draft', max_length=20, verbose_name='Состояние')),
             ],
             options={
-                'verbose_name': 'Сезон основного отбора',
-                'verbose_name_plural': 'Сезоны основного отбора',
+                'verbose_name': 'Отбор',
+                'verbose_name_plural': 'Отборы',
                 'ordering': ['-opens_at', '-pk'],
                 'constraints': [
                     models.CheckConstraint(
                         check=models.Q(closes_at__gt=models.F('opens_at')),
-                        name='selection_season_ordered_window',
+                        name='selection_ordered_window',
                     ),
                 ],
             },
