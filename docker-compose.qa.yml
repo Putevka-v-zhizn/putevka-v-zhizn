@@ -31,7 +31,7 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL}
       SECRET_KEY: ${SECRET_KEY:-local-dev-insecure-secret-key}
-      RUN_BACKGROUND_WORKERS: ${RUN_BACKGROUND_WORKERS:-false}
+      RUN_BACKGROUND_WORKERS: ${RUN_BACKGROUND_WORKERS:-true}
     restart: unless-stopped
 
   dozzle:

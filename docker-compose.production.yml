@@ -1,7 +1,12 @@
 services:
   web:
+    volumes: !override
+      - ./media:/app/media
+      - ./staticfiles:/app/staticfiles
+      - ./logs:/app/logs
     environment:
       PUTEVKA_STRUCTURED_LOGS: "1"
+      RUN_BACKGROUND_WORKERS: ${RUN_BACKGROUND_WORKERS:-true}
     logging:
       driver: syslog
       options:

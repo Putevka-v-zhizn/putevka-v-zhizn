@@ -88,7 +88,7 @@ docker compose up -d --build
 - создастся superuser из переменных `DJANGO_SUPERUSER_*`;
 - запустится Gunicorn с Django на `0.0.0.0:8000` в контейнере; порт опубликован только на `127.0.0.1:8000` хоста.
 
-Entrypoint запускает воркер уведомлений. AI и Telegram запускаются отдельно по инструкциям [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md).
+Чтобы запустить воркер уведомлений, добавь `RUN_BACKGROUND_WORKERS=true` в `.env`. AI и Telegram запускаются отдельно по инструкциям [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md).
 
 Проверь контейнеры:
 
