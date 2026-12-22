@@ -9,6 +9,7 @@ from scholar_form.models import (
     InterviewInstruction,
     ScholarVideo,
     Selection,
+    SelectionDirection,
     UserInfo,
     UserPersonalData,
     VideoInstruction,
@@ -62,9 +63,15 @@ class InterviewInstructionAdmin(admin.ModelAdmin):
         return super().has_add_permission(request)
 
 
+class SelectionDirectionAdmin(admin.ModelAdmin):
+    list_display = ("name", "code")
+    search_fields = ("name", "code")
+
+
 class SelectionAdmin(admin.ModelAdmin):
     list_display = ("direction", "academic_year", "state", "opens_at", "closes_at")
     list_filter = ("direction", "state")
+    list_select_related = ("direction",)
 
     def has_delete_permission(self, request, obj=None):
         return False
@@ -83,4 +90,5 @@ class SelectionAdmin(admin.ModelAdmin):
 
 
 if settings.SELECTION_ADMIN_ENABLED:
+    admin.site.register(SelectionDirection, SelectionDirectionAdmin)
     admin.site.register(Selection, SelectionAdmin)

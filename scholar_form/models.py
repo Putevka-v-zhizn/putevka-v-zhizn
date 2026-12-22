@@ -25,15 +25,26 @@ def validate_vk_id_url(value):
         )
 
 
+class SelectionDirection(models.Model):
+    code = models.SlugField("Код", unique=True)
+    name = models.CharField("Название", max_length=200)
+
+    class Meta:
+        verbose_name = "Направление отбора"
+        verbose_name_plural = "Направления отбора"
+        ordering = ["name", "code"]
+
+    def __str__(self):
+        return self.name
+
+
 class Selection(models.Model):
     class State(models.TextChoices):
         DRAFT = "draft", "Черновик"
         PUBLISHED = "published", "Опубликован"
         ARCHIVED = "archived", "Архив"
 
-    direction = models.SlugField(
-        "Код направления", help_text="Используйте один код для всех отборов направления, например talents или nto."
-    )
+    direction = models.ForeignKey(SelectionDirection, verbose_name="Направление", on_delete=models.PROTECT)
     academic_year = models.CharField("Учебный год", max_length=20, help_text="Например, 2026/2027")
     opens_at = models.DateTimeField("Начало приёма")
     closes_at = models.DateTimeField("Окончание приёма")
@@ -58,12 +69,12 @@ class Selection(models.Model):
             return
         if self.closes_at <= self.opens_at:
             raise ValidationError({"closes_at": "Окончание приёма должно быть позже начала."})
-        if self.state != self.State.PUBLISHED:
+        if self.state != self.State.PUBLISHED or self.direction_id is None:
             return
 
         using = router.db_for_write(type(self), instance=self)
         published = type(self).objects.using(using).filter(
-            direction=self.direction,
+            direction_id=self.direction_id,
             state=self.State.PUBLISHED,
             opens_at__lt=self.closes_at,
             closes_at__gt=self.opens_at,

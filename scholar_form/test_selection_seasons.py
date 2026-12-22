@@ -7,16 +7,17 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Selection
+from .models import Selection, SelectionDirection
 
 
 class SelectionAdminTests(TestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.talents = SelectionDirection.objects.create(code="talents", name="Поддержи таланты")
         cls.staff = get_user_model().objects.create_user("season-admin", is_staff=True)
         cls.staff.user_permissions.add(*Permission.objects.filter(
             content_type__app_label="scholar_form",
-            content_type__model="selection",
+            content_type__model__in=("selection", "selectiondirection"),
         ))
 
     def setUp(self):
@@ -24,7 +25,7 @@ class SelectionAdminTests(TestCase):
         self.add_url = reverse("admin:scholar_form_selection_add")
         self.list_url = reverse("admin:scholar_form_selection_changelist")
         self.window = {
-            "direction": "talents",
+            "direction": self.talents.pk,
             "academic_year": "2030/2031",
             "state": Selection.State.PUBLISHED,
             "opens_at_0": "2030-09-01",
@@ -88,10 +89,29 @@ class SelectionAdminTests(TestCase):
         self.assertRedirects(self.client.post(self.add_url, next_window), self.list_url)
 
     def test_published_windows_can_overlap_across_directions(self):
+        nto = SelectionDirection.objects.create(code="nto", name="НТО")
         self.assertRedirects(self.client.post(self.add_url, self.window), self.list_url)
         self.assertRedirects(
-            self.client.post(self.add_url, {**self.window, "direction": "nto"}), self.list_url
+            self.client.post(self.add_url, {**self.window, "direction": nto.pk}), self.list_url
         )
+
+    def test_staff_creates_direction_and_cannot_delete_it_after_use(self):
+        direction_add_url = reverse("admin:scholar_form_selectiondirection_add")
+        direction_list_url = reverse("admin:scholar_form_selectiondirection_changelist")
+        data = {"code": "nto", "name": "НТО"}
+        self.assertRedirects(self.client.post(direction_add_url, data), direction_list_url)
+        direction = SelectionDirection.objects.get(code="nto")
+        self.assertContains(self.client.get(self.add_url), "НТО")
+        self.assertEqual(self.client.post(direction_add_url, data).status_code, 200)
+        self.assertEqual(SelectionDirection.objects.filter(code="nto").count(), 1)
+
+        self.assertRedirects(
+            self.client.post(self.add_url, {**self.window, "direction": direction.pk}), self.list_url
+        )
+        delete_url = reverse("admin:scholar_form_selectiondirection_delete", args=[direction.pk])
+        self.assertEqual(self.client.post(delete_url, {"post": "yes"}).status_code, 200)
+        self.assertTrue(SelectionDirection.objects.filter(pk=direction.pk).exists())
+        self.assertTrue(Selection.objects.filter(direction=direction).exists())
 
     def test_delete_is_disabled_and_staff_without_permissions_cannot_manage_seasons(self):
         self.assertRedirects(self.client.post(self.add_url, self.window), self.list_url)
