@@ -16,7 +16,6 @@ dj-database-url
 psycopg
 Pillow
 pydantic
-requests
 jinja2
 num2words
 docxtpl

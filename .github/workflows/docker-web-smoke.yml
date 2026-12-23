@@ -6,6 +6,7 @@ on:
       - '**/*.py'
       - '**/*.html'
       - Dockerfile
+      - Dockerfile.dockerignore
       - .dockerignore
       - docker-compose.yml
       - entrypoint.sh

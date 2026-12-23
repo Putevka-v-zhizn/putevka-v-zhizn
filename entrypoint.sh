@@ -52,8 +52,10 @@ run_python manage.py makemigrations --noinput
 # Apply migrations
 run_python manage.py migrate
 
-# Collect static files
-run_python manage.py collectstatic --noinput
+# The development server serves static files directly through Django's finders.
+if [ "${1:-}" != "dev-reload" ]; then
+    run_python manage.py collectstatic --noinput
+fi
 
 # Queue existing pending AI work for the external AI service.
 run_python manage.py enqueue_ai_tasks
@@ -80,7 +82,13 @@ if not User.objects.filter(username=user_name).exists():
 #TODO не хочет запускаться по непонятным причинам
 #python manage.py compilemessages
 
-run_python Shadows/notification_worker.py &
+if [ "${1:-}" = "dev-reload" ]; then
+    exec python manage.py runserver 0.0.0.0:8000
+fi
+
+case "${RUN_BACKGROUND_WORKERS:-true}" in
+    1|true|yes|on) python -m production_entry web -- Shadows/notification_worker.py & ;;
+esac
 
 # Close database connections at the end of each web request by default.
 export DJANGO_DB_CONN_MAX_AGE="${DJANGO_DB_CONN_MAX_AGE:-0}"
@@ -88,10 +96,11 @@ export PROMETHEUS_MULTIPROC_DIR=/tmp/putevka-prometheus
 mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
 find "$PROMETHEUS_MULTIPROC_DIR" -maxdepth 1 -type f -name '*.db' -delete
 export DJANGO_HTTP_METRICS_GENERATION="$(date +%s%N)"
+
+# Load Django in the master so workers share the pages they only read.
+set -- --preload --bind 0.0.0.0:8000 --worker-class gthread --workers 2 --threads 2 --timeout 60
 if [ "${PUTEVKA_STRUCTURED_LOGS:-0}" = 1 ]; then
     exec python -m production_entry web -m gunicorn Putevka.wsgi:application \
-        --config python:Putevka.gunicorn_logging --bind 0.0.0.0:8000 \
-        --worker-class gthread --workers 2 --threads 2 --timeout 60
+        --config python:Putevka.gunicorn_logging "$@"
 fi
-exec gunicorn Putevka.wsgi:application --bind 0.0.0.0:8000 \
-    --worker-class gthread --workers 2 --threads 2 --timeout 60
+exec gunicorn Putevka.wsgi:application "$@"
