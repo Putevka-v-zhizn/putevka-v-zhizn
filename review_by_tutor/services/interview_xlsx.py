@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from pathlib import Path
 import re
@@ -15,6 +14,7 @@ from openpyxl.cell.cell import MergedCell
 from core.models import MotivationLetter
 from my_study.models import UniversityPriority
 from review_by_tutor.models import InterviewTemplate, TestAssignment
+from review_by_tutor.services.interview_values import UNSUPPORTED_FIELD, normalize_numeric_or_boolean
 from scholar_form.models import ScholarVideo, UserInfo
 
 
@@ -520,33 +520,9 @@ def _normalize_for_model_field(field: models.Field, raw):
         return None
     if isinstance(raw, str) and raw.strip() == "":
         return None
-    if isinstance(field, models.BooleanField):
-        if isinstance(raw, bool):
-            return raw
-        text = str(raw).strip().lower()
-        if text in {"да", "yes", "y", "true", "1", "истина"}:
-            return True
-        if text in {"нет", "no", "n", "false", "0", "ложь"}:
-            return False
-        return None
-    if isinstance(field, (models.IntegerField, models.PositiveIntegerField, models.BigIntegerField, models.SmallIntegerField)):
-        if isinstance(raw, int):
-            return raw
-        text = str(raw).strip()
-        digits = "".join(ch for ch in text if ch.isdigit())
-        if not digits:
-            return None
-        return (-1 if text.startswith("-") else 1) * int(digits)
-    if isinstance(field, models.DecimalField):
-        if isinstance(raw, Decimal):
-            return raw
-        cleaned = "".join(ch for ch in str(raw).strip().replace(",", ".") if ch in "0123456789.-")
-        if cleaned in {"", "-", ".", "-."}:
-            return None
-        try:
-            return Decimal(cleaned)
-        except InvalidOperation:
-            return None
+    normalized = normalize_numeric_or_boolean(field, raw)
+    if normalized is not UNSUPPORTED_FIELD:
+        return normalized
     if isinstance(field, models.DateField) and not isinstance(field, models.DateTimeField):
         if hasattr(raw, "date"):
             return raw.date()

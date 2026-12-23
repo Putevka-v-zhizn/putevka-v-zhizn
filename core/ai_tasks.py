@@ -4,7 +4,6 @@ import logging
 import os
 import re
 import tempfile
-from decimal import Decimal, InvalidOperation
 from datetime import timedelta
 from typing import Any
 
@@ -17,6 +16,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
 from core.models import AiTask, MotivationLetter, MotivationLetterRubricReview
+from review_by_tutor.services.interview_values import UNSUPPORTED_FIELD, normalize_numeric_or_boolean
 
 
 logger = logging.getLogger(__name__)
@@ -453,31 +453,9 @@ def _normalize_for_field(field: models.Field, raw: Any) -> Any:
         return None
     if isinstance(raw, str) and raw.strip() == "":
         return ""
-    if isinstance(field, models.BooleanField):
-        text = str(raw).strip().lower()
-        if text in {"да", "true", "истина", "1", "yes", "y"}:
-            return True
-        if text in {"нет", "false", "ложь", "0", "no", "n"}:
-            return False
-        return raw if isinstance(raw, bool) else None
-    if isinstance(field, (models.IntegerField, models.PositiveIntegerField, models.BigIntegerField, models.SmallIntegerField)):
-        if isinstance(raw, int):
-            return raw
-        text = str(raw).strip()
-        digits = "".join(ch for ch in text if ch.isdigit())
-        if not digits:
-            return None
-        return (-1 if text.startswith("-") else 1) * int(digits)
-    if isinstance(field, models.DecimalField):
-        if isinstance(raw, Decimal):
-            return raw
-        cleaned = "".join(ch for ch in str(raw).strip().replace(",", ".") if ch in set("0123456789.-"))
-        if cleaned in {"", "-", ".", "-."}:
-            return None
-        try:
-            return Decimal(cleaned)
-        except InvalidOperation:
-            return None
+    normalized = normalize_numeric_or_boolean(field, raw)
+    if normalized is not UNSUPPORTED_FIELD:
+        return normalized
     if isinstance(field, models.DateField) and not isinstance(field, models.DateTimeField):
         return parse_date(str(raw).strip())
     if isinstance(field, models.DateTimeField):
