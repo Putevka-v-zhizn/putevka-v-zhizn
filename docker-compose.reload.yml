@@ -1,0 +1,5 @@
+services:
+  web:
+    command: ["dev-reload"]
+    environment:
+      DEBUG: "true"

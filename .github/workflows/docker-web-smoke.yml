@@ -6,10 +6,15 @@ on:
       - '**/*.py'
       - '**/*.html'
       - Dockerfile
+      - Dockerfile.dockerignore
       - .dockerignore
       - docker-compose.yml
       - entrypoint.sh
       - requirements.txt
+      - ai_service/Dockerfile
+      - ai_service/requirements.txt
+      - telegram_service/Dockerfile
+      - telegram_service/requirements.txt
       - scripts/wait-for-web-ready.sh
       - .github/workflows/docker-web-smoke.yml
   workflow_dispatch:
@@ -33,7 +38,7 @@ jobs:
           POSTGRES_PASSWORD=smoke-database-only
           SECRET_KEY=smoke-test-only
           DEBUG=false
-          ALLOWED_HOSTS=127.0.0.1
+          ALLOWED_HOSTS=127.0.0.1,web
           BASE_URL=http://127.0.0.1:8000
           AI_SERVICE_TOKEN=smoke-ai-only
           TELEGRAM_SERVICE_TOKEN=smoke-telegram-only
@@ -78,7 +83,7 @@ jobs:
       - name: Verify the Gunicorn metrics endpoint
         run: |
           docker compose exec -T web python - <<'PY'
-          import glob
+          from pathlib import Path
           from urllib.request import urlopen
 
           from prometheus_client.parser import text_string_to_metric_families
@@ -99,7 +104,8 @@ jobs:
                   if sample.name == "putevka_django_http_request_duration_seconds_count"
               }
 
-          assert len(glob.glob("/tmp/putevka-prometheus/histogram_*.db")) == 2
+          worker_pids = set(Path("/proc/1/task/1/children").read_text().split())
+          assert len(worker_pids) == 2, worker_pids
           available = [sample for sample in scrape() if sample.name == "putevka_queue_available"]
           assert len(available) == 2
           assert {sample.labels["queue"]: sample.value for sample in available} == {"ai": 1, "telegram": 1}
@@ -111,43 +117,45 @@ jobs:
           with urlopen("http://127.0.0.1:8000/admin/login/", timeout=5) as response:
               assert response.status == 200
           assert request_counts()["2xx"] == before["2xx"] + 1
+          # A worker writes its histogram on its first measured request.
+          metrics_dir = Path("/tmp/putevka-prometheus")
+          assert any((metrics_dir / f"histogram_{pid}.db").is_file() for pid in worker_pids)
           PY
       - name: Check worker activity across stop and restart
         run: |
-          docker compose exec -T web python - <<'PY'
-          import os
-          import subprocess
-          import sys
-          import time
-          from pathlib import Path
-          from tempfile import TemporaryDirectory
+          set -euo pipefail
+          docker build -f ai_service/Dockerfile -t smoke-ai .
+          docker build -f telegram_service/Dockerfile -t smoke-telegram .
+          trap 'docker rm -f smoke-ai smoke-telegram >/dev/null 2>&1 || true' EXIT
 
-          def observe_poll(service, prefix, marker, previous):
-              env = dict(os.environ, WORKER_ACTIVITY_FILE=str(marker))
-              env[f"{prefix}_DJANGO_BASE_URL"] = "http://127.0.0.1:8000"
-              env[f"{prefix}_WORKER_POLLING_INTERVAL"] = "1"
-              with subprocess.Popen([sys.executable, "-m", service + ".worker"], env=env) as worker:
-                  try:
-                      for _ in range(100):
-                          if marker.is_file() and marker.stat().st_mtime_ns > previous:
-                              return
-                          if worker.poll() is not None:
-                              raise AssertionError(f"{service} exited before a successful poll")
-                          time.sleep(0.1)
-                      raise AssertionError(f"{service} did not update its activity marker")
-                  finally:
-                      if worker.poll() is None:
-                          worker.terminate()
+          wait_for_poll() {
+            local container=$1 previous=$2 stamp
+            for attempt in $(seq 1 30); do
+              stamp=$(docker exec "$container" python -c \
+                'from pathlib import Path; p = Path("/tmp/last-success"); print(p.stat().st_mtime_ns if p.exists() else 0)' \
+                2>/dev/null || echo 0)
+              if [ "$stamp" -gt "$previous" ]; then
+                echo "$stamp"
+                return
+              fi
+              sleep 1
+            done
+            docker logs "$container" >&2
+            return 1
+          }
 
-          with TemporaryDirectory() as directory:
-              for service, prefix in (("ai_service", "AI"), ("telegram_service", "TELEGRAM")):
-                  marker = Path(directory) / service
-                  observe_poll(service, prefix, marker, 0)
-                  timestamp = marker.stat().st_mtime_ns
-                  time.sleep(2)
-                  assert marker.stat().st_mtime_ns == timestamp
-                  observe_poll(service, prefix, marker, timestamp)
-          PY
+          for prefix in AI TELEGRAM; do
+            container="smoke-${prefix,,}"
+            docker run -d --name "$container" --network putevka_app --env-file .env \
+              -e "${prefix}_DJANGO_BASE_URL=http://web:8000" \
+              -e "${prefix}_WORKER_POLLING_INTERVAL=1" \
+              -e WORKER_ACTIVITY_FILE=/tmp/last-success "$container"
+            previous=$(wait_for_poll "$container" 0)
+            docker stop "$container"
+            docker start "$container"
+            wait_for_poll "$container" "$previous"
+            docker rm -f "$container"
+          done
       - name: Check probe and metrics responses with PostgreSQL stopped
         run: |
           set -euo pipefail

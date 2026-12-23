@@ -1,0 +1,3 @@
+httpx[socks]
+openai>=1.52.0
+pydantic

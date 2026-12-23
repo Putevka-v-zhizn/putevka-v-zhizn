@@ -1,33 +1,22 @@
 FROM python:3.11-slim
 
-ENV PYTHONDONTWRITEBYTECODE 1
-ENV PYTHONUNBUFFERED 1
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/app
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y netcat-openbsd postgresql-client libmagic1 gettext ffmpeg && apt-get clean
-
-RUN pip install --upgrade pip
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libmagic1 libpq5 \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir \
-    --timeout 30 \
-    --retries 10 \
-    --default-timeout=30 \
-    -r requirements.txt \
-    -vv
-
-#COPY .env .
-COPY Shadows/notification_worker.py .
+RUN pip install --no-cache-dir --timeout 30 --retries 10 -r requirements.txt
 
 COPY . .
 
-ENV PYTHONPATH=/app:$PYTHONPATH
-RUN mkdir -p /media/documents && \
-    chmod 755 /media && \
-    chmod 755 /media/documents
+RUN mkdir -p /media/documents
 
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY --chmod=755 entrypoint.sh /entrypoint.sh
 
 ENTRYPOINT ["/entrypoint.sh"]

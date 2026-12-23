@@ -138,7 +138,7 @@ python -m development_mcp.evaluation --dataset development_mcp/eval_examples/dat
 Скопировать их вместе в свой каталог `.tmp`, указать конкретную модель вместо
 `<choose-model>`, отредактировать промпты и использовать их как `--baseline` и
 `--candidate`. Пути `prompt_file` считаются относительно конфигурации. SDK OpenAI
-доступен в окружении с `requirements.txt`; ключ задаётся через `OPENAI_API_KEY`
+доступен в окружении с `ai_service/requirements.txt`; ключ задаётся через `OPENAI_API_KEY`
 или `GPT_TOKEN` в окружении, а не в конфигурации или наборе случаев.
 
 Примеры промптов считают слова. Для проверки оценки мотивационного письма следует
