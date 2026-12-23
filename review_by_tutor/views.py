@@ -502,6 +502,7 @@ def staff_letter_download(request, user_id: int):
         BytesIO(_build_letter_docx(letter)),
         as_attachment=True,
         filename=smart_str(filename),
+        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     )
 
 

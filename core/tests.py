@@ -9,6 +9,7 @@ from decimal import Decimal
 from io import BytesIO, StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -1640,10 +1641,14 @@ class StaffPageSmokeTests(IntegrationTestCase):
         response = self.client.get(reverse("staff_letter_download", args=[self.candidate.id]))
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        self.assertEqual(
             response["Content-Type"],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
+        self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
+        self.assertIn(".docx", response["Content-Disposition"])
+        with ZipFile(BytesIO(b"".join(response.streaming_content))) as docx:
+            self.assertIn("word/document.xml", docx.namelist())
 
     def test_staff_letter_post_actions_update_state(self):
         with patch("review_by_tutor.views.notify_participant"):
