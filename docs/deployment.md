@@ -138,7 +138,7 @@ docker --version
 docker compose version
 ```
 
-Если Docker ещё не установлен на Ubuntu, установи его по официальному способу для своей ОС. После установки проверь, что команда `docker compose version` работает именно как Docker Compose plugin, а не только старый бинарник `docker-compose`.
+Если Docker ещё не установлен на Ubuntu, установи его по официальному способу для своей ОС. Для production нужен Docker Compose plugin 2.24.4 или новее. Проверь версию командой `docker compose version`. [Правила объединения Compose-файлов](https://docs.docker.com/reference/compose-file/merge/#replace-value)
 
 Пользователь, под которым GitHub Actions подключается по SSH, должен иметь право запускать Docker. Обычно его добавляют в группу `docker`:
 
@@ -456,6 +456,7 @@ QA_DOMAIN           публичный домен QA-контура
 ```env
 SECRET_KEY=сложный-django-secret
 DEBUG=false
+# В QA можно отключить отправку реальных уведомлений.
 RUN_BACKGROUND_WORKERS=false
 
 TG_TOKEN_ADMIN=

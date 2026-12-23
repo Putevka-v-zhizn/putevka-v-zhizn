@@ -88,7 +88,7 @@ docker compose up -d --build
 - создастся superuser из переменных `DJANGO_SUPERUSER_*`;
 - запустится Gunicorn с Django на `0.0.0.0:8000` в контейнере; порт опубликован только на `127.0.0.1:8000` хоста.
 
-Entrypoint запускает воркер уведомлений. AI и Telegram запускаются отдельно по инструкциям [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md).
+Чтобы запустить воркер уведомлений, добавь `RUN_BACKGROUND_WORKERS=true` в `.env`. AI и Telegram запускаются отдельно по инструкциям [AI-сервиса](ai-service.md) и [Telegram-сервиса](telegram-service.md).
 
 Проверь контейнеры:
 
@@ -113,6 +113,22 @@ http://127.0.0.1:8000/admin/
 ```text
 admin / admin
 ```
+
+### Автоматическая перезагрузка при разработке
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build
+```
+
+При сохранении загруженного Python-модуля Django перезапускает веб-процесс. Правки шаблонов и CSS видны после обновления страницы. Изменения в логах, пользовательских загрузках и собранной статике перезагрузку не вызывают. Обработчик уведомлений в этом режиме отключён.
+
+После изменения `requirements.txt` или `Dockerfile` пересобери только `web`. PostgreSQL продолжит работать.
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build --no-deps web
+```
+
+В обычном режиме с Gunicorn используй `docker compose up -d --build --no-deps web`. В production и QA обработчик уведомлений включён по умолчанию. Production запускает Gunicorn с исходниками из образа и монтирует каталоги данных, логов и собранной статики.
 
 ## 4. Логи и диагностика
 
