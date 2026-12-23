@@ -10,7 +10,7 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+COPY ai_service/requirements.txt .
 RUN pip install --upgrade pip \
     && pip install --no-cache-dir --timeout 30 --retries 10 -r requirements.txt
 

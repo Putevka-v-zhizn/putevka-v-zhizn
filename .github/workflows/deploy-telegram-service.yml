@@ -7,10 +7,10 @@ on:
     paths:
       - ".github/workflows/deploy-telegram-service.yml"
       - "telegram_service/**"
+      - "production_entry.py"
+      - "structured_logging.py"
       - "worker_activity.py"
       - "docker-compose.telegram.yml"
-      - "requirements.txt"
-      - "config.py"
       - "TELEGRAM_SERVICE.md"
   workflow_dispatch:
 
@@ -94,9 +94,9 @@ jobs:
 
           rsync -az --delete \
             --include 'telegram_service/***' \
+            --include 'production_entry.py' \
+            --include 'structured_logging.py' \
             --include 'worker_activity.py' \
-            --include 'requirements.txt' \
-            --include 'config.py' \
             --include 'docker-compose.telegram.yml' \
             --include 'TELEGRAM_SERVICE.md' \
             --exclude '*' \

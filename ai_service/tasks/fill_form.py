@@ -1,14 +1,16 @@
+from __future__ import annotations
+
 import json
 import logging
 import os
 import time
 from decimal import Decimal, InvalidOperation
-from typing import Any
-
-from django.db import models
-from django.utils.dateparse import parse_date, parse_datetime
+from typing import TYPE_CHECKING, Any
 
 from ai_service.openai_runtime import make_openai_client
+
+if TYPE_CHECKING:
+    from django.db import models
 
 
 logger = logging.getLogger(__name__)
@@ -83,6 +85,9 @@ def _normalize_decimal(value: Any) -> Any:
 
 
 def normalize_value_for_field(field: models.Field, raw: Any) -> Any:
+    from django.db import models
+    from django.utils.dateparse import parse_date, parse_datetime
+
     if raw is None:
         return None
     if isinstance(raw, str) and raw.strip() == "":
@@ -103,6 +108,8 @@ def normalize_value_for_field(field: models.Field, raw: Any) -> Any:
 
 
 def apply_answers_to_result(result_obj, fields: list[models.Field], answers: dict[str, Any]) -> list[str]:
+    from django.db import models
+
     update_fields: list[str] = []
     for field in fields:
         if field.name not in answers:
