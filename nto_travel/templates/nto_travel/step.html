@@ -56,7 +56,7 @@
             {{ field }}
             <button class="btn btn-outline-secondary" type="button" data-ticket-delta="500" aria-label="Увеличить стоимость на 500 рублей">+500</button>
           </div>
-          <p class="form-text">Посмотри цены на билеты на даты финала в любом агрегаторе. Сравни несколько вариантов и укажи среднюю стоимость поездки туда и обратно.</p>
+          <p class="form-text">Для оценки стоимости поездки воспользуйся сайтом РЖД или агрегаторами авиабилетов (например, Авиасейлс). Посмотри билеты эконом класса туда-обратно на даты финала НТО, сравни несколько вариантов и укажи в поле выше среднюю стоимость.</p>
         {% else %}{{ field }}{% endif %}
         {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
         {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
