@@ -83,7 +83,7 @@ jobs:
       - name: Verify the Gunicorn metrics endpoint
         run: |
           docker compose exec -T web python - <<'PY'
-          import glob
+          from pathlib import Path
           from urllib.request import urlopen
 
           from prometheus_client.parser import text_string_to_metric_families
@@ -104,7 +104,8 @@ jobs:
                   if sample.name == "putevka_django_http_request_duration_seconds_count"
               }
 
-          assert len(glob.glob("/tmp/putevka-prometheus/histogram_*.db")) == 2
+          worker_pids = set(Path("/proc/1/task/1/children").read_text().split())
+          assert len(worker_pids) == 2, worker_pids
           available = [sample for sample in scrape() if sample.name == "putevka_queue_available"]
           assert len(available) == 2
           assert {sample.labels["queue"]: sample.value for sample in available} == {"ai": 1, "telegram": 1}
@@ -116,6 +117,9 @@ jobs:
           with urlopen("http://127.0.0.1:8000/admin/login/", timeout=5) as response:
               assert response.status == 200
           assert request_counts()["2xx"] == before["2xx"] + 1
+          # A worker writes its histogram on its first measured request.
+          metrics_dir = Path("/tmp/putevka-prometheus")
+          assert any((metrics_dir / f"histogram_{pid}.db").is_file() for pid in worker_pids)
           PY
       - name: Check worker activity across stop and restart
         run: |
