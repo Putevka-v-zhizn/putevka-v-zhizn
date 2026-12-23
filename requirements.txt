@@ -1,26 +1,18 @@
 # Django 6 removed APIs used by the existing models and historical migrations.
 Django>=4.2,<6.0
-psycopg2-binary
 python-dotenv
 gunicorn
 prometheus-client>=0.22,<1
-pyTelegramBotAPI
-requests
-PySocks
+requests[socks]
 django-formtools
 django-widget-tweaks
-openai>=1.52.0
 python-magic-bin; platform_system == "Windows"
 python-magic; platform_system != "Windows"
 dj-database-url
 psycopg
 Pillow
-pydantic
 jinja2
 num2words
 docxtpl
 openpyxl
-httpx
-socksio
 botocore
-coverage

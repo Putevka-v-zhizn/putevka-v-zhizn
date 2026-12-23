@@ -254,6 +254,8 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+Корневой `requirements.txt` содержит зависимости Django. Образ AI устанавливает `ai_service/requirements.txt`, образ Telegram — `telegram_service/requirements.txt`. Для полного набора тестов установи `requirements-ci.txt`. Он включает зависимости всех сервисов и `coverage`.
+
 Подготовь `.env` по [примеру выше](#2-env). Если `DATABASE_URL` не задан, Django использует `db.sqlite3` в корне репозитория.
 
 Проверь проект:

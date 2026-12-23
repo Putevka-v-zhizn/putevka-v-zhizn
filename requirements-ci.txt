@@ -1,0 +1,5 @@
+-r requirements.txt
+-r ai_service/requirements.txt
+-r telegram_service/requirements.txt
+-r development_mcp/requirements.txt
+coverage

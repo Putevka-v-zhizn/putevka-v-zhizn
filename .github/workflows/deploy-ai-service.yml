@@ -65,11 +65,12 @@ jobs:
 
           rsync -az --delete \
             --include 'ai_service/***' \
+            --include 'production_entry.py' \
+            --include 'structured_logging.py' \
             --include 'worker_activity.py' \
             --include 'core/' \
             --include 'core/__init__.py' \
             --include 'core/llm_safe.py' \
-            --include 'requirements.txt' \
             --include 'docker-compose.ai.yml' \
             --include '.env.ai.example' \
             --exclude '*' \

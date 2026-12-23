@@ -87,7 +87,7 @@ LOG_LEVEL=INFO
 
 Workflow запускается:
 
-- автоматически при push в `master`, если изменились файлы Telegram-сервиса, compose-файл, workflow, `requirements.txt`, `config.py` или `TELEGRAM_SERVICE.md`;
+- автоматически при push в `master`, если изменились файлы `telegram_service/`, включая его `requirements.txt`, общие модули запуска и логирования, compose-файл, workflow или `TELEGRAM_SERVICE.md`;
 - вручную через `workflow_dispatch` в GitHub Actions.
 
 Для действующего production-контура смотри также [выкладку и откат воркеров с production overlay](production-logging.md).
