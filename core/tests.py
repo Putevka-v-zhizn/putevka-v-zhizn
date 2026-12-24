@@ -126,6 +126,27 @@ class IntegrationTestCase(TestCase):
 
 
 class RegistrationFlowTests(IntegrationTestCase):
+    def test_verification_link_has_one_slash_after_host(self):
+        from core.services.email_service import get_email_verification_link
+
+        user = User.objects.create_user(username="link@example.com", email="link@example.com")
+        attempt = RegistrationPersonalData.objects.create(user=user, email=user.email)
+        path = reverse("verify_email_confirm", args=[attempt.email_verification_code])
+
+        for base_url in ("https://dashboard.example.test", "https://dashboard.example.test/"):
+            with self.subTest(base_url=base_url), patch("core.services.email_service.config.BASE_URL", base_url):
+                self.assertEqual(get_email_verification_link(attempt), f"https://dashboard.example.test{path}")
+
+    def test_notifications_dropdown_does_not_redirect_during_email_verification(self):
+        user = User.objects.create_user(username="pending@example.com", email="pending@example.com")
+        RegistrationPersonalData.objects.create(user=user, email=user.email, current_step="email_verification")
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("notifications_dropdown"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "<html", status_code=200)
+
     @patch("core.views.send_email_verification_code")
     def test_candidate_can_complete_registration_without_external_services(self, send_email):
         email = "new-candidate@example.com"

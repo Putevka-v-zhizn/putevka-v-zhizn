@@ -20,6 +20,8 @@ class ProgramSelectionMiddleware:
             "/change_phone_number/", "/return_telegram_connection/", "/telegram/",
         )):
             return None
+        if request.path == "/notifications/dropdown/":
+            return None
         user = request.user
         if not user.is_authenticated or user.is_staff or user.is_superuser:
             return None
