@@ -41,7 +41,7 @@ def send_email_message(
 
 def get_email_verification_link(attempt):
     confirm_path = reverse("verify_email_confirm", kwargs={"token": attempt.email_verification_code})
-    confirm_url = f"{config.BASE_URL}{confirm_path}"
+    confirm_url = f"{config.BASE_URL.rstrip('/')}{confirm_path}"
     return confirm_url
 
 
