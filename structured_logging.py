@@ -11,6 +11,7 @@ EVENTS = {
     "http_request", "task_finished", "task_poll_failed", "task_heartbeat_failed",
     "process_failed", "thread_failed", "database_waiting", "database_ready",
     "database_check_failed", "worker_started", "telegram_polling_disabled",
+    "zvonok_api_failure",
 }
 TASK_TYPES = {
     "motivation_letter_review", "interview_transcription",
@@ -18,6 +19,10 @@ TASK_TYPES = {
     "telegram_outgoing", "telegram_update",
 }
 RESULTS = {"success", "task_error", "report_error"}
+ZVONOK_ERROR_TYPES = {
+    "HTTPError", "ConnectTimeout", "ReadTimeout", "Timeout", "ConnectionError",
+    "ProxyError", "SSLError", "TooManyRedirects", "RequestException",
+}
 STRUCTURED = os.getenv("PUTEVKA_STRUCTURED_LOGS") == "1"
 LOG_STDOUT = sys.stdout
 LOG_STDERR = sys.stderr
@@ -60,6 +65,15 @@ class JsonFormatter(logging.Formatter):
                 task_id=technical_id(record.task_id),
                 task_type=record.task_type if record.task_type in TASK_TYPES else "unknown",
                 result=record.result if record.result in RESULTS else "unknown",
+            )
+        if event == "zvonok_api_failure":
+            status = getattr(record, "upstream_status", None)
+            error_type = getattr(record, "error_type", None)
+            operation = getattr(record, "operation", None)
+            data.update(
+                operation=operation if operation in ("initiate", "poll") else "unknown",
+                upstream_status=status if type(status) is int and 100 <= status <= 599 else None,
+                error_type=error_type if error_type in ZVONOK_ERROR_TYPES else "Other",
             )
         if record.exc_info and record.exc_info[0]:
             data["error_type"] = record.exc_info[0].__name__
