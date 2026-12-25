@@ -3,6 +3,7 @@ import json
 import logging
 from unittest.mock import Mock, patch
 
+import requests
 from django.http import HttpResponseRedirect
 from django.test import Client, SimpleTestCase, override_settings
 from django.urls import path
@@ -34,6 +35,50 @@ def capture(logger, service):
 
 
 class StructuredLoggingTests(SimpleTestCase):
+    def test_zvonok_failures_keep_status_without_request_data(self):
+        from core.services import zvonok_service
+
+        stream, logger_patch = capture(zvonok_service.logger, "web")
+        response = Mock(status_code=429, text=MARKER)
+        response.raise_for_status.side_effect = requests.HTTPError(MARKER, response=response)
+        with logger_patch, patch.object(zvonok_service.requests, "get", return_value=response):
+            self.assertIsNone(zvonok_service.poll_zvonok_status(MARKER))
+
+        record = json.loads(stream.getvalue())
+        self.assertEqual((record["event"], record["operation"], record["upstream_status"], record["error_type"]), (
+            "zvonok_api_failure", "poll", 429, "HTTPError",
+        ))
+        self.assertNotIn(MARKER, stream.getvalue())
+
+    def test_zvonok_connection_failure_has_no_upstream_status(self):
+        from core.services import zvonok_service
+
+        stream, logger_patch = capture(zvonok_service.logger, "web")
+        with logger_patch, patch.object(zvonok_service.requests, "get", side_effect=requests.Timeout(MARKER)):
+            self.assertIsNone(zvonok_service.poll_zvonok_status(MARKER))
+
+        record = json.loads(stream.getvalue())
+        self.assertEqual((record["operation"], record["upstream_status"], record["error_type"]), (
+            "poll", None, "Timeout",
+        ))
+        self.assertNotIn(MARKER, stream.getvalue())
+
+    def test_zvonok_initiate_failure_keeps_status_without_response_body(self):
+        from core.services import zvonok_service
+
+        stream, logger_patch = capture(zvonok_service.logger, "web")
+        response = Mock(status_code=400, text=MARKER)
+        response.raise_for_status.side_effect = requests.HTTPError(MARKER, response=response)
+        with logger_patch, patch.object(zvonok_service.requests, "post", return_value=response):
+            result = zvonok_service.initiate_zvonok_verification(MARKER)
+
+        self.assertEqual(result["status"], "error")
+        record = json.loads(stream.getvalue())
+        self.assertEqual((record["operation"], record["upstream_status"], record["error_type"]), (
+            "initiate", 400, "HTTPError",
+        ))
+        self.assertNotIn(MARKER, stream.getvalue())
+
     @override_settings(
         ROOT_URLCONF=__name__,
         MIDDLEWARE=["Putevka.utils.request_logging.RequestLoggingMiddleware"],
