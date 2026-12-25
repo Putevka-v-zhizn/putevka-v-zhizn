@@ -7,6 +7,7 @@ services:
     environment:
       PUTEVKA_STRUCTURED_LOGS: "1"
       RUN_BACKGROUND_WORKERS: ${RUN_BACKGROUND_WORKERS:-true}
+      PHONE_CALL_VERIFICATION_ENABLED: ${PHONE_CALL_VERIFICATION_ENABLED:-false}
     logging:
       driver: syslog
       options:

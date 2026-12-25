@@ -25,6 +25,8 @@ Workflow **Deploy Production** ждёт HTTP `200` от `/readyz`. Он обра
 
 Перед выкладкой скопируй `deploy/production/nginx/putevka-internal-probes.conf` в `/etc/nginx/snippets/` и добавь `include /etc/nginx/snippets/putevka-internal-probes.conf;` в каждый публичный блок `server` сайта перед редиректами. Проверь конфигурацию через `nginx -t` и перечитай её через `systemctl reload nginx`. Через публичный Nginx `/readyz` и `/metrics` должны возвращать `404`.
 
+Пока недоступен API подтверждения звонком, production overlay задаёт `PHONE_CALL_VERIFICATION_ENABLED=false`. При регистрации сохраняется введённый номер и открывается следующий шаг без звонка; `RegistrationPersonalData.phone_verified` остаётся `False`. Пользователи, уже находящиеся на шаге ожидания звонка, продолжают регистрацию при следующем открытии страницы или запросе статуса. После восстановления интеграции задай `PHONE_CALL_VERIFICATION_ENABLED=true` в production `.env` и заново запусти Deploy Production. Перед повторным включением отдельно реши, нужна ли проверка номеров, сохранённых во время паузы: автоматического подтверждения этих номеров нет.
+
 ## Beta-сервер
 
 Workflow:

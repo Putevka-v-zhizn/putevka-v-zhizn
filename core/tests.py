@@ -126,6 +126,66 @@ class IntegrationTestCase(TestCase):
 
 
 class RegistrationFlowTests(IntegrationTestCase):
+    @override_settings(PHONE_CALL_VERIFICATION_ENABLED=False)
+    def test_phone_entry_without_call_finishes_registration_without_false_verification(self):
+        user = User.objects.create_user(username="phone-entry@example.com", email="phone-entry@example.com")
+        UserInfo.objects.create(user=user, email=user.email)
+        attempt = RegistrationPersonalData.objects.create(
+            user=user, email=user.email, email_verified=True, current_step="phone_verification_needed",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("verify_phone_if_needed"))
+        self.assertContains(response, "Продолжить")
+        self.assertNotContains(response, "звонк")
+        invalid_response = self.client.post(reverse("verify_phone_if_needed"), {"phone": ""})
+        self.assertEqual(invalid_response.status_code, 200)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.current_step, "phone_verification_needed")
+        with patch("core.views.initiate_zvonok_verification") as initiate:
+            response = self.client.post(reverse("verify_phone_if_needed"), {"phone": "+7 900 000-00-01"})
+        initiate.assert_not_called()
+        self.assertRedirects(response, reverse("finish_registration"), fetch_redirect_response=False)
+
+        attempt.refresh_from_db()
+        user.user_info.refresh_from_db()
+        self.assertEqual(attempt.current_step, "finish")
+        self.assertEqual(attempt.phone, "+79000000001")
+        self.assertEqual(user.user_info.phone, attempt.phone)
+        self.assertFalse(attempt.phone_verified)
+
+    @override_settings(PHONE_CALL_VERIFICATION_ENABLED=False)
+    def test_existing_waiting_user_can_finish_without_call(self):
+        user = User.objects.create_user(username="waiting@example.com", email="waiting@example.com")
+        UserInfo.objects.create(user=user, email=user.email)
+        attempt = RegistrationPersonalData.objects.create(
+            user=user, email=user.email, email_verified=True, phone="+79000000002", current_step="wait_for_call",
+        )
+        self.client.force_login(user)
+
+        response = self.client.get(reverse("wait_for_phone_call"))
+        self.assertRedirects(response, reverse("finish_registration"), fetch_redirect_response=False)
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.current_step, "finish")
+        self.assertFalse(attempt.phone_verified)
+
+    @override_settings(PHONE_CALL_VERIFICATION_ENABLED=False)
+    def test_existing_waiting_page_poll_finishes_without_call(self):
+        user = User.objects.create_user(username="polling@example.com", email="polling@example.com")
+        UserInfo.objects.create(user=user, email=user.email)
+        attempt = RegistrationPersonalData.objects.create(
+            user=user, email=user.email, email_verified=True, phone="+79000000003", current_step="wait_for_call",
+        )
+        self.client.force_login(user)
+
+        with patch("core.views.poll_zvonok_status") as poll:
+            response = self.client.post(reverse("check_phone_call_status"))
+        poll.assert_not_called()
+        self.assertEqual(response.json()["status"], "success")
+        attempt.refresh_from_db()
+        self.assertEqual(attempt.current_step, "finish")
+        self.assertFalse(attempt.phone_verified)
+
     def test_verification_link_has_one_slash_after_host(self):
         from core.services.email_service import get_email_verification_link
 
