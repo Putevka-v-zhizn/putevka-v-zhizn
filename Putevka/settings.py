@@ -49,6 +49,10 @@ SELECTION_ADMIN_ENABLED = os.getenv("SELECTION_ADMIN_ENABLED", "true").lower() i
     "1", "true", "yes", "on"
 }
 
+PHONE_CALL_VERIFICATION_ENABLED = os.getenv("PHONE_CALL_VERIFICATION_ENABLED", "true").lower() in {
+    "1", "true", "yes", "on"
+}
+
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,web").split(",")
 
 USE_X_FORWARDED_HOST = os.getenv("USE_X_FORWARDED_HOST", "true").lower() in {"1", "true", "yes", "on"}
