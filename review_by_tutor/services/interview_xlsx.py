@@ -379,13 +379,6 @@ INTERVIEW_RESULT_MARKERS = {
     "had_tutor": ("репетитор",),
 }
 
-INTERVIEW_SUMMARY_MARKERS = {
-    "interviewer_summary": ("комментарий",),
-    "interviewer_risks": ("сведения для дополнительного контроля",),
-    "interviewer_recommendations": ("нужна другая поддержка",),
-    "interviewer_score": ("итоговая оценка",),
-}
-
 C_VALUE_MARKERS = (
     (("школа кандидата", "номер"), "Наименование и номер школы"),
     (("тип школы",), "Наименование и номер школы"),
@@ -494,6 +487,41 @@ def _first_value(ws, coords: tuple[str, ...]):
     return None
 
 
+class _InterviewAssessmentSheet:
+    """Read or write the interviewer assessment in known XLSX layouts."""
+
+    _fields = (
+        ("interviewer_summary", ("комментарий",), 255),
+        ("interviewer_risks", ("сведения для дополнительного контроля",), 256),
+        ("interviewer_recommendations", ("нужна другая поддержка",), 257),
+        ("interviewer_score", ("итоговая оценка",), 258),
+    )
+
+    def __init__(self, ws):
+        self._ws = ws
+        marked_rows = {}
+        for field_name, markers, _ in self._fields:
+            row = _find_row_by_markers(ws, markers, columns=("C",))
+            if row is not None:
+                marked_rows[field_name] = row
+
+        # A partial set of labels still identifies the labelled layout.
+        self._rows = marked_rows or {field_name: row for field_name, _, row in self._fields}
+        self._read_columns = ("F", "G", "D", "E") if marked_rows else ("F",)
+
+    def read(self) -> dict[str, object]:
+        values = {}
+        for field_name, row in self._rows.items():
+            value = _first_value(self._ws, tuple(f"{column}{row}" for column in self._read_columns))
+            if _text(value):
+                values[field_name] = value
+        return values
+
+    def write(self, result) -> None:
+        for field_name, row in self._rows.items():
+            _safe_set(self._ws, f"F{row}", _field(result, field_name))
+
+
 def _write_interview_result_values(ws, result):
     used_rows: set[int] = set()
     found_fields: set[str] = set()
@@ -511,19 +539,7 @@ def _write_interview_result_values(ws, result):
             _safe_set(ws, f"E{row}", "")
             used_rows.add(row)
 
-    summary_rows = {
-        field_name: _find_row_by_markers(ws, markers, columns=("C",))
-        for field_name, markers in INTERVIEW_SUMMARY_MARKERS.items()
-    }
-    if any(summary_rows.values()):
-        for field_name, row in summary_rows.items():
-            if row:
-                _safe_set(ws, f"F{row}", _field(result, field_name))
-    else:
-        _safe_set(ws, "F255", _field(result, "interviewer_summary"))
-        _safe_set(ws, "F256", _field(result, "interviewer_risks"))
-        _safe_set(ws, "F257", _field(result, "interviewer_recommendations"))
-        _safe_set(ws, "F258", _field(result, "interviewer_score"))
+    _InterviewAssessmentSheet(ws).write(result)
 
 
 def _normalize_for_model_field(field: models.Field, raw):
@@ -576,27 +592,7 @@ def _parse_known_interview_result_values(ws) -> dict[str, object]:
             values[field_name] = value
             used_rows.add(row)
 
-    summary_rows = {
-        field_name: _find_row_by_markers(ws, markers, columns=("C",))
-        for field_name, markers in INTERVIEW_SUMMARY_MARKERS.items()
-    }
-    if any(summary_rows.values()):
-        for field_name, row in summary_rows.items():
-            if row:
-                value = _first_value(ws, (f"F{row}", f"G{row}", f"D{row}", f"E{row}"))
-                if _text(value):
-                    values[field_name] = value
-    else:
-        for coord, field_name in (
-            ("F255", "interviewer_summary"),
-            ("F256", "interviewer_risks"),
-            ("F257", "interviewer_recommendations"),
-            ("F258", "interviewer_score"),
-        ):
-            value = _safe_get(ws, coord)
-            if _text(value):
-                values[field_name] = value
-
+    values.update(_InterviewAssessmentSheet(ws).read())
     return values
 
 
