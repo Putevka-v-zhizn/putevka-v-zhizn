@@ -1,0 +1,10 @@
+{% extends "admin/base_site.html" %}
+{% load admin_mailpit %}
+
+{% block userlinks %}
+    {% admin_mailpit_url user as mailpit_url %}
+    {% if mailpit_url %}
+        <a href="{{ mailpit_url }}" target="_blank" rel="noopener noreferrer">Тестовая почта</a> /
+    {% endif %}
+    {{ block.super }}
+{% endblock %}
