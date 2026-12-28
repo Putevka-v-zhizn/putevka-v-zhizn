@@ -15,9 +15,14 @@ on:
           - none
           - preflight
           - dry-run
+          - apply-disputed
         default: none
       expected_deployed_sha:
         description: "Production commit expected for the dry run"
+        type: string
+        required: false
+      approved_map_sha:
+        description: "SHA-256 of the explicitly approved disputed map"
         type: string
         required: false
 
@@ -62,7 +67,7 @@ jobs:
         if: '!inputs.confirm && inputs.selection_audit != ''none'''
         uses: actions/checkout@v4
 
-      - name: Run read-only selection check
+      - name: Check selection history or apply the explicitly approved disputed map
         if: '!inputs.confirm && inputs.selection_audit != ''none'''
         env:
           DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
@@ -70,29 +75,36 @@ jobs:
           DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
           MODE: ${{ inputs.selection_audit }}
           EXPECTED_SHA: ${{ inputs.expected_deployed_sha }}
+          APPROVED_MAP_SHA: ${{ inputs.approved_map_sha }}
         run: |
           set -euo pipefail
           test -n "$DEPLOY_PATH"
           path_b64="$(printf '%s' "$DEPLOY_PATH" | base64 -w0)"
-          case "$MODE" in preflight|dry-run) ;; *) exit 1 ;; esac
-          if [ "$MODE" = dry-run ]; then
+          case "$MODE" in preflight|dry-run|apply-disputed) ;; *) exit 1 ;; esac
+          if [ "$MODE" != preflight ]; then
             [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           else
             EXPECTED_SHA=''
           fi
+          if [ "$MODE" = apply-disputed ]; then
+            [[ "$APPROVED_MAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          else
+            APPROVED_MAP_SHA=''
+          fi
           ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$path_b64' '$MODE' '$EXPECTED_SHA'" <<'REMOTE' \
+            -o ConnectTimeout=20 "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$path_b64' '$MODE' '$EXPECTED_SHA' '$APPROVED_MAP_SHA'" <<'REMOTE' \
             | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out selection-audit.cms deploy/production/selection-report-recipient.pem
           set -euo pipefail
           cd "$(printf '%s' "$1" | base64 --decode)"
           deployed="$(git rev-parse HEAD)"
-          if [ "$2" = dry-run ] && [ "$deployed" != "$3" ]; then
+          if [ "$2" != preflight ] && [ "$deployed" != "$3" ]; then
             echo "Production is not running the expected commit" >&2
             exit 1
           fi
           docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T \
             -e "PGOPTIONS=-c default_transaction_read_only=on -c lock_timeout=3000 -c statement_timeout=60000" \
             -e "SELECTION_AUDIT_MODE=$2" -e "SELECTION_DEPLOYED_SHA=$deployed" \
+            -e "APPROVED_MAP_SHA=$4" \
             web python manage.py shell --verbosity 0 -c "$(cat <<'PY'
           import json, os
           from django.conf import settings
@@ -118,6 +130,60 @@ jobs:
                   "open_seasons": open_seasons,
                   "target_seasons": list(target.values("id", "academic_year", "state", "opens_at", "closes_at")),
               }, default=str))
+          elif os.environ["SELECTION_AUDIT_MODE"] == "apply-disputed":
+              import hashlib
+              from io import StringIO
+              from pathlib import Path
+              from tempfile import TemporaryDirectory
+
+              from django.db import transaction
+              from scholar_form.models import SelectionApplication
+
+              def transfer(selection_id, mapping=None, apply=False):
+                  output = StringIO()
+                  call_command("transfer_selection_history", selection_id=selection_id, mapping=mapping, apply=apply, stdout=output)
+                  return json.loads(output.getvalue())
+
+              try:
+                  with transaction.atomic():
+                      with connection.cursor() as cursor:
+                          cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE")
+                      selection = target.get(pk=1, academic_year="2026")
+                      seen = transfer(selection.pk)
+                      mapping = {"selection_id": selection.pk, "decisions": {
+                          str(row["profile_id"]): "confirmed"
+                          for row in seen["profiles"] if row["outcome"] == "disputed"
+                      }}
+                      canonical = json.dumps(mapping, sort_keys=True, separators=(",", ":")).encode()
+                      if len(mapping["decisions"]) != 338 or hashlib.sha256(canonical).hexdigest() != os.environ["APPROVED_MAP_SHA"]:
+                          raise SystemExit("Current disputed profiles differ from the approved set. Nothing written.")
+                      with TemporaryDirectory() as directory:
+                          path = Path(directory) / "approved.json"
+                          path.write_bytes(canonical)
+                          preview = transfer(selection.pk, mapping=path)
+                          approved = {
+                              str(row["profile_id"]): row["outcome"]
+                              for row in preview["profiles"] if row["in_approval_map"]
+                          }
+                          if approved != mapping["decisions"]:
+                              raise SystemExit("Preview differs from the approved set. Nothing written.")
+                          result = transfer(selection.pk, mapping=path, apply=True)
+                      ids = [int(profile_id) for profile_id in mapping["decisions"]]
+                      linked = SelectionApplication.objects.filter(
+                          selection=selection, legacy_profile_id__in=ids,
+                      )
+                      if linked.count() != len(ids):
+                          raise SystemExit("Application count differs from the approved set. Transaction rolled back.")
+                      summary = {
+                          "mode": result["mode"], "selection_id": selection.pk,
+                          "academic_year": selection.academic_year, "approved_profiles": len(ids),
+                          "approved_applications_linked": linked.count(),
+                          "applications_created": result["applications_created"],
+                          "applications_linked": result["applications_linked"],
+                      }
+              except Exception as exc:
+                  raise SystemExit(f"Apply transaction failed ({type(exc).__name__}). No commit reported.") from None
+              print(json.dumps(summary))
           else:
               if len(open_seasons) == 1 and open_seasons[0]["academic_year"] in ("2026", "2026/2027"):
                   call_command("transfer_selection_history", selection_id=open_seasons[0]["id"])
