@@ -383,7 +383,10 @@ class LetterDeadlineForm(forms.ModelForm):
 class ScholarVideoDeadlineForm(forms.ModelForm):
     deadline_at = forms.DateTimeField(
         required=False,
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local", "class": "form-control"}),
+        widget=forms.DateTimeInput(
+            format="%Y-%m-%dT%H:%M",
+            attrs={"type": "datetime-local", "class": "form-control"},
+        ),
         label="Дедлайн",
         help_text="Оставьте пустым, чтобы не задавать дедлайн.",
     )

@@ -721,11 +721,22 @@ def staff_video_detail(request, user_id: int):
 
     if request.method == "POST":
         if "action_deadline_save" in request.POST:
-            if not video:
-                video = ScholarVideo.objects.create(user=user_obj)
+            video, _ = ScholarVideo.objects.select_for_update().get_or_create(user=user_obj)
+            previous_deadline = video.deadline_at
             deadline_form = ScholarVideoDeadlineForm(request.POST, instance=video)
             if deadline_form.is_valid():
-                deadline_form.save()
+                deadline = deadline_form.cleaned_data["deadline_at"]
+                if deadline != previous_deadline:
+                    video.save(update_fields=["deadline_at", "updated_at"])
+                    if deadline is not None:
+                        deadline_str = timezone.localtime(deadline).strftime("%d.%m.%Y %H:%M")
+                        action = "перенесён" if previous_deadline is not None else "назначен"
+                        notify_participant(
+                            user_obj,
+                            f"Дедлайн видеовизитки {action}",
+                            f"Дедлайн сдачи видеовизитки {action} на {deadline_str}.",
+                            sender=request.user,
+                        )
                 messages.success(request, "Дедлайн обновлён.")
                 return redirect("staff_video_detail", user_id=user_id)
             messages.error(request, "Исправьте ошибки в форме дедлайна.")

@@ -1708,13 +1708,40 @@ class StaffPageSmokeTests(IntegrationTestCase):
         self.assertFalse(UserNotification.objects.filter(recipient=self.candidate).exists())
         self.assertFalse(Notification.objects.exists())
 
+    def test_video_deadline_notifies_on_assignment_and_rescheduling(self):
+        self.candidate.scholar_video.delete()
+        staff_url = reverse("staff_video_detail", args=[self.candidate.id])
+        first_deadline = timezone.localtime() + timezone.timedelta(days=3)
+        new_deadline = first_deadline + timezone.timedelta(days=2)
+        notifications = UserNotification.objects.filter(recipient=self.candidate)
+
+        for deadline, action in ((first_deadline, "назначен"), (new_deadline, "перенесён")):
+            data = {"action_deadline_save": "1", "deadline_at": deadline.strftime("%Y-%m-%dT%H:%M")}
+            self.assertRedirects(self.client.post(staff_url, data), staff_url)
+            self.assertRedirects(self.client.post(staff_url, data), staff_url)
+            date_label = deadline.strftime("%d.%m.%Y %H:%M")
+            self.assertEqual(notifications.filter(
+                notification__sender=self.staff,
+                notification__message=f"Дедлайн сдачи видеовизитки {action} на {date_label}.",
+            ).count(), 1)
+
+        self.client.force_login(self.candidate)
+        self.assertContains(self.client.get(reverse("my_video_page")), new_deadline.strftime("%d.%m.%Y %H:%M"))
+        self.assertContains(self.client.get(reverse("notifications_dropdown")), "перенесён")
+
+        self.client.force_login(self.staff)
+        self.assertRedirects(self.client.post(staff_url, {"action_deadline_clear": "1"}), staff_url)
+        self.assertEqual(notifications.count(), 2)
+
     def test_staff_video_and_documents_post_actions(self):
-        deadline = (timezone.now() + timezone.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
+        deadline = (timezone.localtime() + timezone.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M")
         response = self.client.post(
             reverse("staff_video_detail", args=[self.candidate.id]),
             {"action_deadline_save": "1", "deadline_at": deadline},
         )
         self.assertRedirects(response, reverse("staff_video_detail", args=[self.candidate.id]))
+        deadline_page = self.client.get(reverse("staff_video_detail", args=[self.candidate.id]))
+        self.assertContains(deadline_page, f'value="{deadline}"')
 
         response = self.client.post(
             reverse("staff_video_detail", args=[self.candidate.id]),
