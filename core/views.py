@@ -317,12 +317,23 @@ def verify_phone_if_needed(request):
     attempt = request.user.registrationpersonaldata
 
     if attempt.current_step == 'wait_for_call':
-        return redirect(reverse('wait_for_phone_call'))
+        if not settings.PHONE_CALL_VERIFICATION_ENABLED:
+            if attempt.phone:
+                _finish_registration_with_phone(attempt, attempt.phone)
+                return redirect(reverse('finish_registration'))
+            attempt.current_step = 'phone_verification_needed'
+            attempt.save(update_fields=['current_step'])
+        else:
+            return redirect(reverse('wait_for_phone_call'))
 
     if request.method == 'POST':
         form = PhoneNumberForm(request.POST)
         if form.is_valid():
             phone = form.cleaned_data['phone']
+            if not settings.PHONE_CALL_VERIFICATION_ENABLED:
+                _finish_registration_with_phone(attempt, phone)
+                return redirect(reverse('finish_registration'))
+
             pincode = f"{random.randint(1000, 9999)}"
 
             api_resp = initiate_zvonok_verification(phone, pincode=pincode)
@@ -351,11 +362,29 @@ def verify_phone_if_needed(request):
     else:
         form = PhoneNumberForm()
 
-    return render(request, 'registration/enter_phone_number.html', {'form': form})
+    return render(request, 'registration/enter_phone_number.html', {
+        'form': form,
+        'phone_call_verification_enabled': settings.PHONE_CALL_VERIFICATION_ENABLED,
+    })
+
+
+def _finish_registration_with_phone(attempt, phone):
+    with transaction.atomic():
+        attempt.phone = phone
+        attempt.current_step = 'finish'
+        attempt.save(update_fields=['phone', 'current_step'])
+        user_info = attempt.user.user_info
+        user_info.phone = phone
+        user_info.save(update_fields=['phone'])
 
 
 def wait_for_phone_call(request):
     attempt = request.user.registrationpersonaldata
+    if not settings.PHONE_CALL_VERIFICATION_ENABLED:
+        if attempt.phone:
+            _finish_registration_with_phone(attempt, attempt.phone)
+            return redirect(reverse('finish_registration'))
+        return redirect(reverse('verify_phone_if_needed'))
     return render(request, 'registration/wait_for_phone_call.html', {
         'phone': attempt.phone,
     })
@@ -366,6 +395,10 @@ def check_phone_call_status(request):
 
     if not attempt or not attempt.phone:
         return JsonResponse({'status': 'error', 'message': 'Незавершенная регистрация не найдена.'}, status=400)
+
+    if not settings.PHONE_CALL_VERIFICATION_ENABLED:
+        _finish_registration_with_phone(attempt, attempt.phone)
+        return JsonResponse({'status': 'success', 'message': 'Номер сохранён. Регистрация завершена.'})
 
     api_resp = poll_zvonok_status(attempt.phone)
     if api_resp is None or api_resp is False:
