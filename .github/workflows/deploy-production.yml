@@ -15,14 +15,14 @@ on:
           - none
           - preflight
           - dry-run
-          - apply-disputed
+          - apply-confirmed
         default: none
       expected_deployed_sha:
         description: "Production commit expected for the dry run"
         type: string
         required: false
       approved_map_sha:
-        description: "SHA-256 of the explicitly approved disputed map"
+        description: "SHA-256 of the explicitly approved confirmed map"
         type: string
         required: false
 
@@ -67,7 +67,7 @@ jobs:
         if: '!inputs.confirm && inputs.selection_audit != ''none'''
         uses: actions/checkout@v4
 
-      - name: Check selection history or apply the explicitly approved disputed map
+      - name: Check selection history or apply the explicitly approved confirmed map
         if: '!inputs.confirm && inputs.selection_audit != ''none'''
         env:
           DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
@@ -80,13 +80,13 @@ jobs:
           set -euo pipefail
           test -n "$DEPLOY_PATH"
           path_b64="$(printf '%s' "$DEPLOY_PATH" | base64 -w0)"
-          case "$MODE" in preflight|dry-run|apply-disputed) ;; *) exit 1 ;; esac
+          case "$MODE" in preflight|dry-run|apply-confirmed) ;; *) exit 1 ;; esac
           if [ "$MODE" != preflight ]; then
             [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           else
             EXPECTED_SHA=''
           fi
-          if [ "$MODE" = apply-disputed ]; then
+          if [ "$MODE" = apply-confirmed ]; then
             [[ "$APPROVED_MAP_SHA" =~ ^[0-9a-f]{64}$ ]]
           else
             APPROVED_MAP_SHA=''
@@ -130,7 +130,7 @@ jobs:
                   "open_seasons": open_seasons,
                   "target_seasons": list(target.values("id", "academic_year", "state", "opens_at", "closes_at")),
               }, default=str))
-          elif os.environ["SELECTION_AUDIT_MODE"] == "apply-disputed":
+          elif os.environ["SELECTION_AUDIT_MODE"] == "apply-confirmed":
               import hashlib
               from io import StringIO
               from pathlib import Path
@@ -144,7 +144,7 @@ jobs:
                   call_command("transfer_selection_history", selection_id=selection_id, mapping=mapping, apply=apply, stdout=output)
                   return json.loads(output.getvalue())
 
-              try:
+              def apply_pass(expected_ids=None):
                   with transaction.atomic():
                       with connection.cursor() as cursor:
                           cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ WRITE")
@@ -152,11 +152,18 @@ jobs:
                       seen = transfer(selection.pk)
                       mapping = {"selection_id": selection.pk, "decisions": {
                           str(row["profile_id"]): "confirmed"
-                          for row in seen["profiles"] if row["outcome"] == "disputed"
+                          for row in seen["profiles"] if row["outcome"] == "confirmed"
                       }}
                       canonical = json.dumps(mapping, sort_keys=True, separators=(",", ":")).encode()
-                      if len(mapping["decisions"]) != 338 or hashlib.sha256(canonical).hexdigest() != os.environ["APPROVED_MAP_SHA"]:
-                          raise SystemExit("Current disputed profiles differ from the approved set. Nothing written.")
+                      if len(mapping["decisions"]) != 274 or hashlib.sha256(canonical).hexdigest() != os.environ["APPROVED_MAP_SHA"]:
+                          raise SystemExit("Current confirmed profiles differ from the approved set. Nothing written.")
+                      ids = [int(profile_id) for profile_id in mapping["decisions"]]
+                      applications = SelectionApplication.objects.filter(selection=selection)
+                      if applications.exclude(legacy_profile_id__in=ids).count() != 338:
+                          raise SystemExit("Existing applications differ from the earlier batch. Nothing written.")
+                      linked = applications.filter(legacy_profile_id__in=ids)
+                      if expected_ids is not None and dict(linked.values_list("legacy_profile_id", "pk")) != expected_ids:
+                          raise SystemExit("Current application IDs differ from the first pass. Nothing written.")
                       with TemporaryDirectory() as directory:
                           path = Path(directory) / "approved.json"
                           path.write_bytes(canonical)
@@ -168,22 +175,28 @@ jobs:
                           if approved != mapping["decisions"]:
                               raise SystemExit("Preview differs from the approved set. Nothing written.")
                           result = transfer(selection.pk, mapping=path, apply=True)
-                      ids = [int(profile_id) for profile_id in mapping["decisions"]]
-                      linked = SelectionApplication.objects.filter(
-                          selection=selection, legacy_profile_id__in=ids,
-                      )
-                      if linked.count() != len(ids):
-                          raise SystemExit("Application count differs from the approved set. Transaction rolled back.")
+                      linked_ids = dict(linked.values_list("legacy_profile_id", "pk"))
+                      total = applications.count()
+                      unique_users = applications.values("user_id").distinct().count()
+                      if len(linked_ids) != len(ids) or total != 612 or unique_users != total:
+                          raise SystemExit("Application totals or uniqueness differ from the expected result. Transaction rolled back.")
+                      if expected_ids is not None and (linked_ids != expected_ids or result["applications_created"] != 0):
+                          raise SystemExit("Repeat changed the application IDs or created applications. Transaction rolled back.")
                       summary = {
                           "mode": result["mode"], "selection_id": selection.pk,
                           "academic_year": selection.academic_year, "approved_profiles": len(ids),
-                          "approved_applications_linked": linked.count(),
+                          "approved_applications_linked": len(linked_ids),
                           "applications_created": result["applications_created"],
-                          "applications_linked": result["applications_linked"],
+                          "applications_linked": total, "unique_users": unique_users,
                       }
+                  return summary, linked_ids
+
+              try:
+                  first, linked_ids = apply_pass()
+                  repeated, _ = apply_pass(expected_ids=linked_ids)
               except Exception as exc:
-                  raise SystemExit(f"Apply transaction failed ({type(exc).__name__}). No commit reported.") from None
-              print(json.dumps(summary))
+                  raise SystemExit(f"Apply verification failed ({type(exc).__name__}). Check database state before retrying.") from None
+              print(json.dumps({"first": first, "repeat": repeated, "application_ids_preserved": True}))
           else:
               if len(open_seasons) == 1 and open_seasons[0]["academic_year"] in ("2026", "2026/2027"):
                   call_command("transfer_selection_history", selection_id=open_seasons[0]["id"])
