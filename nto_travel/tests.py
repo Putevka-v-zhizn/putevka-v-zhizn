@@ -59,6 +59,29 @@ class NtoTravelTests(TestCase):
         cls.campaign.state = NtoCampaign.State.PUBLISHED
         cls.campaign.save(update_fields=["state"])
 
+    def test_deleting_user_deletes_their_nto_application(self):
+        application = create_application(self.user, self.campaign)
+        other_application = create_application(self.other, self.campaign)
+
+        self.user.delete()
+
+        self.assertFalse(NtoApplication.objects.filter(pk=application.pk).exists())
+        self.assertTrue(NtoApplication.objects.filter(pk=other_application.pk).exists())
+
+    def test_admin_can_delete_user_with_nto_audit_events(self):
+        application = create_application(self.user, self.campaign)
+        event = NtoApplicationEvent.objects.create(application=application, action="staff_view")
+        self.staff.is_superuser = True
+        self.staff.save(update_fields=["is_superuser"])
+        self.client.force_login(self.staff)
+
+        event_url = reverse("admin:nto_travel_ntoapplicationevent_delete", args=[event.pk])
+        self.assertEqual(self.client.post(event_url, {"post": "yes"}).status_code, 403)
+        user_url = reverse("admin:auth_user_delete", args=[self.user.pk])
+        self.assertRedirects(self.client.post(user_url, {"post": "yes"}), reverse("admin:auth_user_changelist"))
+        self.assertFalse(get_user_model().objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(NtoApplicationEvent.objects.filter(pk=event.pk).exists())
+
     def test_profile_export_permissions_and_roundtrip(self):
         url = reverse("nto_staff:profile_export", args=[self.campaign.slug])
         self.client.force_login(self.user)
