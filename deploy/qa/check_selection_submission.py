@@ -22,10 +22,6 @@ if not settings.QA_ADMIN_DOMAIN or not settings.APPLICATION_SUBMISSIONS_OPEN:
 host = settings.QA_ADMIN_DOMAIN.removeprefix("admin.")
 if host not in settings.ALLOWED_HOSTS:
     raise SystemExit("QA candidate host is missing from ALLOWED_HOSTS")
-subject = Subject.objects.order_by("pk").first()
-if subject is None:
-    raise SystemExit("QA has no exam subject available for the application")
-
 setup_test_environment(debug=settings.DEBUG)
 email = f"qa.selection.smoke.{QA_RUN_ID}@example.invalid"
 with patch("scholar_form.forms.wizard_done.send"), transaction.atomic():
@@ -50,6 +46,11 @@ with patch("scholar_form.forms.wizard_done.send"), transaction.atomic():
             state=Selection.State.PUBLISHED, opens_at=now, closes_at=closes_at,
         )
 
+    subject = Subject.objects.order_by("pk").first()
+    temporary_subject = subject is None
+    if temporary_subject:
+        subject = Subject.objects.create(name="Математика (QA smoke)")
+
     candidate = get_user_model().objects.create_user(email, email=email)
     RegistrationPersonalData.objects.create(
         user=candidate, email=email, password=candidate.password,
@@ -73,6 +74,8 @@ with patch("scholar_form.forms.wizard_done.send"), transaction.atomic():
     assert repeated.status_code == 302 and urlsplit(repeated.url).path == reverse("thank_you")
     assert applications.get().pk == application.pk
     flow.client.logout()
+    if temporary_subject:
+        subject.delete()
     if temporary_window:
         Selection.objects.filter(pk=selection.pk).update(**saved_window)
 
