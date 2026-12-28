@@ -1,18 +1,45 @@
+(qa_static) {
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+}
+
 {$QA_DOMAIN} {
 	encode zstd gzip
 	@internal_probes path /readyz /readyz/* /metrics /metrics/*
 	handle @internal_probes {
 		respond 404
 	}
-	redir /mailpit /mailpit/
-	handle /mailpit/* {
-		reverse_proxy mailpit:8025
-	}
-	handle_path /static/* {
-		root * /srv/static
-		file_server
-	}
+	@old_mailpit path /mailpit /mailpit/*
+	redir @old_mailpit https://{$QA_ADMIN_DOMAIN}/mailpit/
+	import qa_static
 	handle {
 		reverse_proxy web:8000
+	}
+}
+
+{$QA_ADMIN_DOMAIN} {
+	encode zstd gzip
+	redir / /admin/
+	redir /admin /admin/
+	redir /mailpit /mailpit/
+	import qa_static
+	handle /admin/* {
+		reverse_proxy web:8000
+	}
+	handle /mailpit/* {
+		header Cache-Control "no-store"
+		forward_auth web:8000 {
+			uri /internal/qa/mailpit-auth/
+		}
+		reverse_proxy mailpit:8025 {
+			header_up -Cookie
+			header_up -Authorization
+			stream_timeout 1m
+		}
+	}
+	handle {
+		respond 404
 	}
 }
