@@ -15,9 +15,14 @@ on:
           - none
           - preflight
           - dry-run
+          - dry-run-approved
         default: none
       expected_deployed_sha:
         description: "Production commit expected for the dry run"
+        type: string
+        required: false
+      approved_map_sha:
+        description: "SHA-256 of the canonical map for the approved dry run"
         type: string
         required: false
 
@@ -70,29 +75,36 @@ jobs:
           DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
           MODE: ${{ inputs.selection_audit }}
           EXPECTED_SHA: ${{ inputs.expected_deployed_sha }}
+          APPROVED_MAP_SHA: ${{ inputs.approved_map_sha }}
         run: |
           set -euo pipefail
           test -n "$DEPLOY_PATH"
           path_b64="$(printf '%s' "$DEPLOY_PATH" | base64 -w0)"
-          case "$MODE" in preflight|dry-run) ;; *) exit 1 ;; esac
-          if [ "$MODE" = dry-run ]; then
+          case "$MODE" in preflight|dry-run|dry-run-approved) ;; *) exit 1 ;; esac
+          if [ "$MODE" != preflight ]; then
             [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           else
             EXPECTED_SHA=''
           fi
+          if [ "$MODE" = dry-run-approved ]; then
+            [[ "$APPROVED_MAP_SHA" =~ ^[0-9a-f]{64}$ ]]
+          else
+            APPROVED_MAP_SHA=''
+          fi
           ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$path_b64' '$MODE' '$EXPECTED_SHA'" <<'REMOTE' \
+            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$path_b64' '$MODE' '$EXPECTED_SHA' '$APPROVED_MAP_SHA'" <<'REMOTE' \
             | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out selection-audit.cms deploy/production/selection-report-recipient.pem
           set -euo pipefail
           cd "$(printf '%s' "$1" | base64 --decode)"
           deployed="$(git rev-parse HEAD)"
-          if [ "$2" = dry-run ] && [ "$deployed" != "$3" ]; then
+          if [ "$2" != preflight ] && [ "$deployed" != "$3" ]; then
             echo "Production is not running the expected commit" >&2
             exit 1
           fi
           docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T \
             -e "PGOPTIONS=-c default_transaction_read_only=on -c lock_timeout=3000 -c statement_timeout=60000" \
             -e "SELECTION_AUDIT_MODE=$2" -e "SELECTION_DEPLOYED_SHA=$deployed" \
+            -e "APPROVED_MAP_SHA=$4" \
             web python manage.py shell --verbosity 0 -c "$(cat <<'PY'
           import json, os
           from django.conf import settings
@@ -118,6 +130,41 @@ jobs:
                   "open_seasons": open_seasons,
                   "target_seasons": list(target.values("id", "academic_year", "state", "opens_at", "closes_at")),
               }, default=str))
+          elif os.environ["SELECTION_AUDIT_MODE"] == "dry-run-approved":
+              import hashlib
+              from io import StringIO
+              from pathlib import Path
+              from tempfile import TemporaryDirectory
+
+              from django.db import transaction
+
+              with transaction.atomic():
+                  with connection.cursor() as cursor:
+                      cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                  selection = target.get(pk=1, academic_year="2026")
+                  baseline_output = StringIO()
+                  call_command("transfer_selection_history", selection_id=selection.pk, stdout=baseline_output)
+                  baseline = json.loads(baseline_output.getvalue())
+                  mapping = {"selection_id": selection.pk, "decisions": {
+                      str(row["profile_id"]): "confirmed"
+                      for row in baseline["profiles"] if row["outcome"] == "confirmed"
+                  }}
+                  canonical = json.dumps(mapping, sort_keys=True, separators=(",", ":")).encode()
+                  if len(mapping["decisions"]) != 274 or hashlib.sha256(canonical).hexdigest() != os.environ["APPROVED_MAP_SHA"]:
+                      raise SystemExit("Current confirmed profiles differ from the approved map")
+                  with TemporaryDirectory() as directory:
+                      path = Path(directory) / "approved.json"
+                      path.write_bytes(canonical)
+                      report_output = StringIO()
+                      call_command("transfer_selection_history", selection_id=selection.pk, mapping=path, stdout=report_output)
+                  report = json.loads(report_output.getvalue())
+                  approved = {
+                      str(row["profile_id"]): row["outcome"]
+                      for row in report["profiles"] if row["in_approval_map"]
+                  }
+                  if approved != mapping["decisions"] or report["counts"] != baseline["counts"] or report["applications_created"]:
+                      raise SystemExit("Approved dry run did not match the reviewed map")
+                  print(json.dumps(report))
           else:
               if len(open_seasons) == 1 and open_seasons[0]["academic_year"] in ("2026", "2026/2027"):
                   call_command("transfer_selection_history", selection_id=open_seasons[0]["id"])
