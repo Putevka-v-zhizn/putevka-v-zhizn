@@ -142,6 +142,7 @@ class RegistrationFlowTests(IntegrationTestCase):
             self.assertContains(response, 'href="http://127.0.0.1:8025"')
 
     @override_settings(DEFAULT_FROM_EMAIL="no-reply@example.test")
+    @patch("core.services.email_service.config.BASE_URL", "http://testserver")
     def test_resent_verification_email_contains_a_working_confirmation_link(self):
         response = self.client.post(reverse("register_initial"), {
             "email": "resend@example.com",
