@@ -193,6 +193,26 @@ class RegistrationFlowTests(IntegrationTestCase):
         initiate_call.assert_not_called()
         poll_call.assert_not_called()
 
+    @override_settings(QA_PHONE_AUTO_APPROVE=True)
+    @patch("core.views.initiate_zvonok_verification")
+    def test_qa_phone_is_approved_on_submission(self, initiate_call):
+        user = self.create_finished_candidate("qa-phone@example.com")
+        attempt = user.registrationpersonaldata
+        attempt.phone_verified = False
+        attempt.current_step = "phone_verification_needed"
+        attempt.save(update_fields=["phone_verified", "current_step"])
+        self.client.force_login(user)
+
+        response = self.client.post(reverse("verify_phone_if_needed"), {"phone": "+7 900 000-00-01"})
+        self.assertRedirects(response, reverse("finish_registration"))
+        attempt.refresh_from_db()
+        user.user_info.refresh_from_db()
+        self.assertEqual(attempt.phone, "+79000000001")
+        self.assertEqual(user.user_info.phone, attempt.phone)
+        self.assertTrue(attempt.phone_verified)
+        self.assertEqual(attempt.current_step, "finish")
+        initiate_call.assert_not_called()
+
     def test_verification_link_has_one_slash_after_host(self):
         from core.services.email_service import get_email_verification_link
 

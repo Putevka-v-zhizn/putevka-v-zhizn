@@ -36,6 +36,7 @@ TELEGRAM_SERVICE_TOKEN = os.getenv("TELEGRAM_SERVICE_TOKEN", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "false").lower() in {"1", "true", "yes", "on"}
+QA_PHONE_AUTO_APPROVE = DEBUG and os.getenv("QA_PHONE_AUTO_APPROVE", "").lower() in {"1", "true", "yes", "on"}
 LOCAL_PHONE_CALL_SIMULATION = DEBUG and os.getenv("LOCAL_PHONE_CALL_SIMULATION", "false").lower() in {
     "1", "true", "yes", "on",
 }
@@ -53,6 +54,10 @@ SELECTION_ADMIN_ENABLED = os.getenv("SELECTION_ADMIN_ENABLED", "true").lower() i
 }
 
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "localhost,127.0.0.1,web").split(",")
+QA_ADMIN_DOMAIN = os.getenv("QA_ADMIN_DOMAIN", "").strip()
+if QA_ADMIN_DOMAIN:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 USE_X_FORWARDED_HOST = os.getenv("USE_X_FORWARDED_HOST", "true").lower() in {"1", "true", "yes", "on"}
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

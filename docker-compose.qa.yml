@@ -3,6 +3,7 @@ services:
     image: caddy:2
     depends_on:
       - web
+      - mailpit
     env_file:
       - .env
     ports:
@@ -32,6 +33,21 @@ services:
       DATABASE_URL: ${DATABASE_URL}
       SECRET_KEY: ${SECRET_KEY:-local-dev-insecure-secret-key}
       RUN_BACKGROUND_WORKERS: ${RUN_BACKGROUND_WORKERS:-true}
+      DEBUG: "true"
+      QA_PHONE_AUTO_APPROVE: "true"
+      MAILPIT_ENABLED: "true"
+      MAILPIT_INBOX_URL: https://${QA_ADMIN_DOMAIN}/mailpit/
+    depends_on:
+      - mailpit
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    environment:
+      MP_WEBROOT: /mailpit/
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit_data:/data
     restart: unless-stopped
 
   dozzle:
@@ -47,6 +63,7 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  mailpit_data:
 
 networks:
   default:
