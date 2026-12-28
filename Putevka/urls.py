@@ -20,7 +20,7 @@ from django.contrib import admin
 from django.urls import path, include
 
 import core.views
-from core import health_views
+from core import health_views, qa_views
 from Putevka.http_metrics import metrics
 
 handler400 = "core.error_views.bad_request"
@@ -32,6 +32,7 @@ urlpatterns = [
                   path('healthz', health_views.healthz, name='healthz'),
                   path('readyz', health_views.readyz, name='readyz'),
                   path('metrics', metrics, name='metrics'),
+                  path('internal/qa/mailpit-auth/', qa_views.mailpit_auth, name='qa_mailpit_auth'),
                   path('admin/send-notification-to-users/', core.views.send_notification_to_users,
                        name='send_notification_to_users'),
                   path('admin/', admin.site.urls),

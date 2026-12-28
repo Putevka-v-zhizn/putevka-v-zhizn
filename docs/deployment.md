@@ -58,7 +58,9 @@ Workflow:
 
 QA использует `docker-compose.qa.yml`. В этом compose-файле нет контейнера Postgres: приложение подключается к внешней базе через `DATABASE_URL`. HTTPS и редирект с HTTP обслуживает Caddy. Запросы `/static/*` он обслуживает из собранной Django статики, `/mailpit/` проксирует в Mailpit, остальные запросы направляет в Django.
 
-На QA включён `DEBUG`. После подтверждения email введённый номер подтверждается автоматически. Письма Django попадают в Mailpit внутри сети Docker. Ящик доступен по `https://<QA_DOMAIN>/mailpit/` с HTTP Basic Auth. Для выкладки задай секрет окружения `qa` с именем `QA_MAILPIT_AUTH` и значением `имя:пароль`. Workflow передаёт его в отдельный файл `mailpit.env`.
+На QA включён `DEBUG`. После подтверждения email введённый номер подтверждается автоматически. Письма Django попадают в Mailpit внутри сети Docker. Открой `https://admin.<QA_DOMAIN>/mailpit/` и войди через Django Admin под суперпользователем QA. Для обычной регистрации используй соседнюю вкладку на `https://<QA_DOMAIN>`. Ссылка из письма открывается на домене регистрации и сохраняет вход в админку в другой вкладке.
+
+Домен `admin.<QA_DOMAIN>` должен указывать на тот же сервер, что и `QA_DOMAIN`. Workflow проверяет DNS до выкладки. Caddy получает сертификат для обоих доменов.
 
 `web` выполняет `collectstatic` в `/app/staticfiles`, связанный с папкой `./staticfiles` на сервере. Та же папка подключена к Caddy как `/srv/static` только для чтения. Правило `handle_path /static/*` убирает префикс `/static` перед поиском файла. Пользовательские загрузки из `media` через это правило не публикуются.
 
@@ -87,7 +89,7 @@ docker compose --env-file .env -f docker-compose.qa.yml restart caddy
 
 `QA_DOMAIN` должен указывать DNS A/AAAA-записью на QA-сервер. На сервере должны быть открыты входящие порты `80` и `443`, чтобы Caddy мог выпустить и продлевать Let's Encrypt сертификаты.
 
-`QA_DEPLOY_ENV_FILE` хранит остальные переменные приложения, например `SECRET_KEY`, токены интеграций, `DOZZLE_PORT` и настройки логирования. Workflow всегда дописывает в `.env` значения `DATABASE_URL`, `APP_IMAGE`, `QA_DOMAIN`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` и `BASE_URL`.
+`QA_DEPLOY_ENV_FILE` хранит остальные переменные приложения, например `SECRET_KEY`, токены интеграций, `DOZZLE_PORT` и настройки логирования. Workflow всегда дописывает в `.env` значения `DATABASE_URL`, `APP_IMAGE`, `QA_DOMAIN`, `QA_ADMIN_DOMAIN`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` и `BASE_URL`.
 
 Остановка QA-сервиса не удаляет внешнюю БД, локальные media/log/static директории, Docker images и volume с сертификатами Caddy.
 

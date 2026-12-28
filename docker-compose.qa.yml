@@ -36,15 +36,13 @@ services:
       DEBUG: "true"
       QA_PHONE_AUTO_APPROVE: "true"
       MAILPIT_ENABLED: "true"
-      MAILPIT_INBOX_URL: https://${QA_DOMAIN}/mailpit/
+      MAILPIT_INBOX_URL: https://${QA_ADMIN_DOMAIN}/mailpit/
     depends_on:
       - mailpit
     restart: unless-stopped
 
   mailpit:
     image: axllent/mailpit:v1.27.4
-    env_file:
-      - ./mailpit.env
     environment:
       MP_WEBROOT: /mailpit/
       MP_DATABASE: /data/mailpit.db

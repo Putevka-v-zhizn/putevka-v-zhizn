@@ -44,6 +44,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check QA admin DNS
+        env:
+          QA_DOMAIN: ${{ secrets.QA_DOMAIN }}
+        run: |
+          python - <<'PY'
+          import os
+          import socket
+
+          base = os.environ["QA_DOMAIN"]
+          if not base:
+              raise SystemExit("QA_DOMAIN is required")
+          qa = {entry[4][0] for entry in socket.getaddrinfo(base, 443)}
+          admin = {entry[4][0] for entry in socket.getaddrinfo(f"admin.{base}", 443)}
+          if admin != qa:
+              raise SystemExit("QA and QA admin DNS must point to the same server")
+          PY
+
       - name: Compute image tags
         id: image
         run: |
@@ -129,18 +146,13 @@ jobs:
           DEPLOY_ENV_FILE: ${{ secrets.QA_DEPLOY_ENV_FILE }}
           DATABASE_URL: ${{ secrets.QA_DATABASE_URL }}
           QA_DOMAIN: ${{ secrets.QA_DOMAIN }}
-          MAILPIT_AUTH: ${{ secrets.QA_MAILPIT_AUTH }}
           APP_IMAGE: ${{ steps.image.outputs.sha_tag }}
         run: |
           set -euo pipefail
 
           test -n "$DATABASE_URL"
           test -n "$QA_DOMAIN"
-          test -n "$MAILPIT_AUTH"
           test -n "$APP_IMAGE"
-
-          printf 'MP_UI_AUTH=%s\n' "$MAILPIT_AUTH" | ssh -i ~/.ssh/qa_deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
-            "umask 077 && cat > '$DEPLOY_PATH/mailpit.env'"
 
           {
             if [ -n "${DEPLOY_ENV_FILE:-}" ]; then
@@ -148,8 +160,9 @@ jobs:
             fi
             printf 'DATABASE_URL=%s\n' "$DATABASE_URL"
             printf 'QA_DOMAIN=%s\n' "$QA_DOMAIN"
-            printf 'ALLOWED_HOSTS=%s\n' "$QA_DOMAIN"
-            printf 'CSRF_TRUSTED_ORIGINS=https://%s\n' "$QA_DOMAIN"
+            printf 'QA_ADMIN_DOMAIN=admin.%s\n' "$QA_DOMAIN"
+            printf 'ALLOWED_HOSTS=%s,admin.%s\n' "$QA_DOMAIN" "$QA_DOMAIN"
+            printf 'CSRF_TRUSTED_ORIGINS=https://%s,https://admin.%s\n' "$QA_DOMAIN" "$QA_DOMAIN"
             printf 'BASE_URL=https://%s\n' "$QA_DOMAIN"
             printf 'APP_IMAGE=%s\n' "$APP_IMAGE"
           } | ssh -i ~/.ssh/qa_deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
@@ -187,8 +200,7 @@ jobs:
         timeout-minutes: 6
         env:
           QA_DOMAIN: ${{ secrets.QA_DOMAIN }}
-          MAILPIT_AUTH: ${{ secrets.QA_MAILPIT_AUTH }}
-        run: python deploy/qa/check_http.py "https://$QA_DOMAIN"
+        run: python deploy/qa/check_http.py "https://$QA_DOMAIN" --admin-url "https://admin.$QA_DOMAIN"
 
   stop:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'stop'
