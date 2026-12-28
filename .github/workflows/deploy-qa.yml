@@ -129,13 +129,18 @@ jobs:
           DEPLOY_ENV_FILE: ${{ secrets.QA_DEPLOY_ENV_FILE }}
           DATABASE_URL: ${{ secrets.QA_DATABASE_URL }}
           QA_DOMAIN: ${{ secrets.QA_DOMAIN }}
+          MAILPIT_AUTH: ${{ secrets.QA_MAILPIT_AUTH }}
           APP_IMAGE: ${{ steps.image.outputs.sha_tag }}
         run: |
           set -euo pipefail
 
           test -n "$DATABASE_URL"
           test -n "$QA_DOMAIN"
+          test -n "$MAILPIT_AUTH"
           test -n "$APP_IMAGE"
+
+          printf 'MP_UI_AUTH=%s\n' "$MAILPIT_AUTH" | ssh -i ~/.ssh/qa_deploy_key "$DEPLOY_USER@$DEPLOY_HOST" \
+            "umask 077 && cat > '$DEPLOY_PATH/mailpit.env'"
 
           {
             if [ -n "${DEPLOY_ENV_FILE:-}" ]; then
@@ -175,12 +180,14 @@ jobs:
           # rsync replaces the bind-mounted file; recreate to mount its new inode.
           docker compose --env-file .env -f docker-compose.qa.yml up -d --no-deps --force-recreate caddy
           docker compose --env-file .env -f docker-compose.qa.yml ps
+          docker compose --env-file .env -f docker-compose.qa.yml exec -T web python manage.py shell -c 'from django.conf import settings; from django.core.mail import get_connection; assert settings.DEBUG and settings.QA_PHONE_AUTO_APPROVE and settings.EMAIL_HOST == "mailpit"; connection = get_connection(); connection.open(); connection.close()'
           EOF
 
-      - name: Check QA admin and static files over HTTPS
+      - name: Check QA admin, static files and Mailpit over HTTPS
         timeout-minutes: 6
         env:
           QA_DOMAIN: ${{ secrets.QA_DOMAIN }}
+          MAILPIT_AUTH: ${{ secrets.QA_MAILPIT_AUTH }}
         run: python deploy/qa/check_http.py "https://$QA_DOMAIN"
 
   stop:

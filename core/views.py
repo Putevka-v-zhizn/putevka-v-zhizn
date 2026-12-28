@@ -324,6 +324,13 @@ def verify_phone_if_needed(request):
         form = PhoneNumberForm(request.POST)
         if form.is_valid():
             phone = form.cleaned_data['phone']
+            if settings.QA_PHONE_AUTO_APPROVE:
+                if not attempt.email_verified:
+                    return redirect('verify_email')
+                attempt.phone = phone
+                _complete_phone_verification(attempt)
+                return redirect('finish_registration')
+
             pincode = f"{random.randint(1000, 9999)}"
 
             api_resp = (
@@ -392,7 +399,7 @@ def _complete_phone_verification(attempt):
     attempt.user.user_info.phone = attempt.phone
     attempt.user.user_info.save()
     attempt.current_step = 'finish'
-    attempt.save(update_fields=['phone_verified', 'current_step'])
+    attempt.save(update_fields=['phone', 'phone_verified', 'current_step'])
 
     user = attempt.user
     if user and not user.is_active:
