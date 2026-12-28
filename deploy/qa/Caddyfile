@@ -4,6 +4,10 @@
 	handle @internal_probes {
 		respond 404
 	}
+	redir /mailpit /mailpit/
+	handle /mailpit/* {
+		reverse_proxy mailpit:8025
+	}
 	handle_path /static/* {
 		root * /srv/static
 		file_server

@@ -56,7 +56,9 @@ Workflow:
 - `action=deploy` собирает image, пушит его в GHCR и поднимает сервис на QA-сервере;
 - `action=stop` останавливает QA-стек через `docker compose down --remove-orphans`.
 
-QA использует `docker-compose.qa.yml`. В этом compose-файле нет контейнера Postgres: приложение подключается к внешней базе через `DATABASE_URL`. HTTPS и редирект с HTTP обслуживает Caddy. Запросы `/static/*` он обслуживает из собранной Django статики, остальные проксирует в Django-сервис внутри Docker-сети.
+QA использует `docker-compose.qa.yml`. В этом compose-файле нет контейнера Postgres: приложение подключается к внешней базе через `DATABASE_URL`. HTTPS и редирект с HTTP обслуживает Caddy. Запросы `/static/*` он обслуживает из собранной Django статики, `/mailpit/` проксирует в Mailpit, остальные запросы направляет в Django.
+
+На QA включён `DEBUG`. После подтверждения email введённый номер подтверждается автоматически. Письма Django попадают в Mailpit внутри сети Docker. Ящик доступен по `https://<QA_DOMAIN>/mailpit/` с HTTP Basic Auth. Для выкладки задай секрет окружения `qa` с именем `QA_MAILPIT_AUTH` и значением `имя:пароль`. Workflow передаёт его в отдельный файл `mailpit.env`.
 
 `web` выполняет `collectstatic` в `/app/staticfiles`, связанный с папкой `./staticfiles` на сервере. Та же папка подключена к Caddy как `/srv/static` только для чтения. Правило `handle_path /static/*` убирает префикс `/static` перед поиском файла. Пользовательские загрузки из `media` через это правило не публикуются.
 
@@ -455,7 +457,6 @@ QA_DOMAIN           публичный домен QA-контура
 
 ```env
 SECRET_KEY=сложный-django-secret
-DEBUG=false
 # В QA можно отключить отправку реальных уведомлений.
 RUN_BACKGROUND_WORKERS=false
 

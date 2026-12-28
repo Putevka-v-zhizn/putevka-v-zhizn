@@ -1,9 +1,11 @@
-"""Verify the public QA route, including the files required by Django admin."""
+"""Verify the public QA routes for Django admin and Mailpit."""
 import argparse
+from base64 import b64encode
+import os
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 CHECKS = (
@@ -24,6 +26,23 @@ def check(base_url):
         print(f"OK {path} ({content_type})", flush=True)
 
 
+def check_mailpit(base_url, credentials):
+    url = base_url.rstrip("/") + "/mailpit/"
+    try:
+        with urlopen(url, timeout=10):
+            raise ValueError("Mailpit accepted an unauthenticated request")
+    except HTTPError as exc:
+        if exc.code != 401:
+            raise
+
+    token = b64encode(credentials.split()[0].encode()).decode("ascii")
+    request = Request(url, headers={"Authorization": f"Basic {token}"})
+    with urlopen(request, timeout=10) as response:
+        if response.status != 200 or b"Mailpit" not in response.read(4096):
+            raise ValueError("Mailpit did not return its inbox")
+    print("OK /mailpit/ (requires authentication)", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base_url")
@@ -34,9 +53,12 @@ def main():
         parser.error("base_url must be an HTTP(S) origin without credentials or path")
     if args.attempts < 1:
         parser.error("attempts must be positive")
+    credentials = os.getenv("MAILPIT_AUTH")
     for attempt in range(1, args.attempts + 1):
         try:
             check(args.base_url)
+            if credentials:
+                check_mailpit(args.base_url, credentials)
             return
         except (URLError, ValueError, TimeoutError, OSError) as exc:
             print(f"Attempt {attempt}/{args.attempts}: {exc}", flush=True)
