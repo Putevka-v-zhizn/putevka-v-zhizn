@@ -8,6 +8,18 @@ on:
         required: true
         type: boolean
         default: false
+      selection_audit:
+        description: "Read-only selection check on the running production stack"
+        type: choice
+        options:
+          - none
+          - preflight
+          - dry-run
+        default: none
+      expected_deployed_sha:
+        description: "Production commit expected for the dry run"
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -20,7 +32,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: inputs.confirm
+    if: inputs.confirm || inputs.selection_audit != 'none'
     name: Deploy ${{ github.ref_name }} to production
     runs-on: ubuntu-latest
     environment: production
@@ -46,7 +58,86 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
+      - name: Checkout the report recipient certificate
+        if: '!inputs.confirm && inputs.selection_audit != ''none'''
+        uses: actions/checkout@v4
+
+      - name: Run read-only selection check
+        if: '!inputs.confirm && inputs.selection_audit != ''none'''
+        env:
+          DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.PROD_DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
+          MODE: ${{ inputs.selection_audit }}
+          EXPECTED_SHA: ${{ inputs.expected_deployed_sha }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_PATH"
+          path_b64="$(printf '%s' "$DEPLOY_PATH" | base64 -w0)"
+          case "$MODE" in preflight|dry-run) ;; *) exit 1 ;; esac
+          if [ "$MODE" = dry-run ]; then
+            [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          else
+            EXPECTED_SHA=''
+          fi
+          ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$path_b64' '$MODE' '$EXPECTED_SHA'" <<'REMOTE' \
+            | openssl cms -encrypt -binary -aes-256-cbc -outform DER -out selection-audit.cms deploy/production/selection-report-recipient.pem
+          set -euo pipefail
+          cd "$(printf '%s' "$1" | base64 --decode)"
+          deployed="$(git rev-parse HEAD)"
+          if [ "$2" = dry-run ] && [ "$deployed" != "$3" ]; then
+            echo "Production is not running the expected commit" >&2
+            exit 1
+          fi
+          docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T \
+            -e "PGOPTIONS=-c default_transaction_read_only=on -c lock_timeout=3000 -c statement_timeout=60000" \
+            -e "SELECTION_AUDIT_MODE=$2" -e "SELECTION_DEPLOYED_SHA=$deployed" \
+            web python manage.py shell --verbosity 0 -c "$(cat <<'PY'
+          import json, os
+          from django.conf import settings
+          from django.core.management import call_command
+          from django.db import connection
+          from django.utils import timezone
+          from scholar_form.models import Selection
+
+          with connection.cursor() as cursor:
+              cursor.execute("SHOW transaction_read_only")
+              if cursor.fetchone() != ("on",):
+                  raise SystemExit("Expected a PostgreSQL read-only connection")
+          now = timezone.now()
+          selections = Selection.objects.filter(direction__code__in=("talents", "main"))
+          target = selections.filter(academic_year__in=("2026", "2026/2027"))
+          open_seasons = list(selections.filter(
+              state=Selection.State.PUBLISHED, opens_at__lte=now, closes_at__gt=now,
+          ).values("id", "academic_year"))
+          if os.environ["SELECTION_AUDIT_MODE"] == "preflight":
+              print(json.dumps({
+                  "deployed_sha": os.environ["SELECTION_DEPLOYED_SHA"],
+                  "submissions_open": settings.APPLICATION_SUBMISSIONS_OPEN,
+                  "open_seasons": open_seasons,
+                  "target_seasons": list(target.values("id", "academic_year", "state", "opens_at", "closes_at")),
+              }, default=str))
+          else:
+              if len(open_seasons) == 1 and open_seasons[0]["academic_year"] in ("2026", "2026/2027"):
+                  selection_id = open_seasons[0]["id"]
+              else:
+                  selection_id = target.get().pk
+              call_command("transfer_selection_history", selection_id=selection_id)
+          PY
+          )"
+          REMOTE
+
+      - name: Upload encrypted selection report
+        if: '!inputs.confirm && inputs.selection_audit != ''none'''
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-selection-audit
+          path: selection-audit.cms
+          retention-days: 1
+
       - name: Deploy current Compose stack
+        if: inputs.confirm
         env:
           DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.PROD_DEPLOY_USER }}
@@ -133,6 +224,6 @@ jobs:
     needs: deploy
     # Enable after one-time server bootstrap. Use a repository variable because
     # reusable-job conditions cannot read production environment variables.
-    if: vars.MCP_ENABLED == 'true'
+    if: inputs.confirm && vars.MCP_ENABLED == 'true'
     uses: ./.github/workflows/deploy-development-mcp.yml
     secrets: inherit
