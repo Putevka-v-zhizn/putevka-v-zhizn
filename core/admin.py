@@ -299,10 +299,14 @@ class UserNotificationAdmin(admin.ModelAdmin):
 class CustomUserAdmin(BaseUserAdmin):
     inlines = (UserInfoInline, TelegramAccountInline, DocumentInline, MotivationLetterInline, UserPersonalDataInline)
 
-    list_display = ('username', 'email', 'first_name', 'last_name', 'is_staff')
+    list_display = ('username', 'email', 'first_name', 'last_name', 'is_staff', 'registration_date')
     search_fields = ('username', 'first_name', 'last_name', 'email')
     list_filter = ('is_staff', 'is_active', 'groups')
     actions = ['send_notification_to_selected_users']
+
+    @admin.display(description='Дата регистрации', ordering='date_joined')
+    def registration_date(self, obj):
+        return obj.date_joined
 
     def has_userinfo(self, obj):
         return hasattr(obj, 'userinfo')
