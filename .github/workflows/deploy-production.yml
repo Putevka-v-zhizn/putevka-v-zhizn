@@ -120,10 +120,37 @@ jobs:
               }, default=str))
           else:
               if len(open_seasons) == 1 and open_seasons[0]["academic_year"] in ("2026", "2026/2027"):
-                  selection_id = open_seasons[0]["id"]
+                  call_command("transfer_selection_history", selection_id=open_seasons[0]["id"])
+              elif target.count() == 1:
+                  call_command("transfer_selection_history", selection_id=target.get().pk)
               else:
-                  selection_id = target.get().pk
-              call_command("transfer_selection_history", selection_id=selection_id)
+                  from collections import Counter
+                  from scholar_form.management.commands.transfer_selection_history import profile_evidence, profiles_with_evidence
+                  from scholar_form.models import SelectionApplication, UserInfo
+
+                  defaults = {
+                      field.attname: field.get_default()
+                      for field in UserInfo._meta.concrete_fields
+                      if field.editable and not field.primary_key and not field.is_relation
+                  }
+                  counts = Counter(dict.fromkeys(("confirmed", "archive", "disputed", "skipped"), 0))
+                  rows = []
+                  for profile in profiles_with_evidence("default").iterator():
+                      outcome, evidence, materials = profile_evidence(profile, defaults)
+                      counts[outcome] += 1
+                      rows.append({
+                          "profile_id": profile.pk, "outcome": outcome,
+                          "evidence": evidence, "materials": materials,
+                      })
+                  print(json.dumps({
+                      "mode": "inventory_without_selection",
+                      "selection_id": None,
+                      "available_main_seasons": list(selections.values("id", "academic_year", "state")),
+                      "target_season_count": target.count(),
+                      "counts": counts, "applications_created": 0,
+                      "existing_applications": SelectionApplication.objects.count(),
+                      "profiles": rows,
+                  }))
           PY
           )"
           REMOTE
