@@ -255,18 +255,46 @@ jobs:
                   mapping = json.loads(os.environ['ACCOUNTS_JSON'])
                   if mapping != {'selection_id': 1, 'decisions': {'1': 'confirmed', '22': 'archive'}}:
                       raise SystemExit('Unexpected QA test map')
-                  remote = directory + (
-                      " && docker compose --env-file .env -f docker-compose.qa.yml exec -T"
-                      " -e 'PGOPTIONS=-c default_transaction_read_only=on' web"
-                      " python manage.py transfer_selection_history --selection-id 1 --mapping /dev/stdin"
-                  )
-                  result = subprocess.run(connection + [remote], input=json.dumps(mapping), text=True, check=True, stdout=subprocess.PIPE)
-                  report = json.loads(result.stdout)
-                  print(json.dumps({key: report[key] for key in ('mode', 'academic_year', 'counts', 'applications_linked', 'applications_created')}))
-                  outcomes = {str(row['profile_id']): row['outcome'] for row in report['profiles'] if row['in_approval_map']}
-                  print(json.dumps(outcomes))
-                  assert report['mode'] == 'dry_run' and report['applications_created'] == 0
-                  assert report['academic_year'] == '2026/2027' and outcomes == mapping['decisions']
+                  compose = directory + ' && docker compose --env-file .env -f docker-compose.qa.yml exec -T'
+                  read_only = " -e 'PGOPTIONS=-c default_transaction_read_only=on'"
+                  command = ' web python manage.py transfer_selection_history --selection-id 1 --mapping /dev/stdin'
+
+                  def transfer(apply):
+                      remote = compose + ('' if apply else read_only) + command + (' --apply' if apply else '')
+                      result = subprocess.run(connection + [remote], input=json.dumps(mapping), text=True, check=True, stdout=subprocess.PIPE)
+                      report = json.loads(result.stdout)
+                      print(json.dumps({key: report[key] for key in ('mode', 'academic_year', 'counts', 'applications_linked', 'applications_created')}), flush=True)
+                      outcomes = {str(row['profile_id']): row['outcome'] for row in report['profiles'] if row['in_approval_map']}
+                      assert report['mode'] == ('apply' if apply else 'dry_run')
+                      assert report['academic_year'] == '2026/2027' and outcomes == mapping['decisions']
+                      return report
+
+                  def snapshot():
+                      script = """import json
+          from scholar_form.models import SelectionApplication, UserInfo
+          linked = SelectionApplication.objects.get(legacy_profile_id=1, selection_id=1)
+          archived = UserInfo.objects.get(pk=22)
+          assert linked.user_id == linked.legacy_profile.user_id and not linked.legacy_profile.history_archived
+          assert archived.history_archived
+          assert not SelectionApplication.objects.filter(legacy_profile=archived, selection__isnull=False).exists()
+          print(json.dumps({'application_id': linked.pk, 'confirmed_profile_id': 1, 'selection_id': linked.selection_id, 'archived_profile_id': 22, 'history_archived': archived.history_archived, 'user_applications_in_season': SelectionApplication.objects.filter(user_id=linked.user_id, selection_id=1).count()}))
+          """
+                      remote = compose + read_only + ' web python manage.py shell -c ' + shlex.quote(script)
+                      result = subprocess.run(connection + [remote], text=True, check=True, stdout=subprocess.PIPE)
+                      state = json.loads(result.stdout)
+                      print(json.dumps(state), flush=True)
+                      return state
+
+                  preview = transfer(False)
+                  assert preview['applications_created'] == 0
+                  first = transfer(True)
+                  first_state = snapshot()
+                  repeated = transfer(True)
+                  repeated_state = snapshot()
+                  assert preview['counts'] == first['counts'] == repeated['counts']
+                  assert first['applications_linked'] == repeated['applications_linked']
+                  assert repeated['applications_created'] == 0 and first_state == repeated_state
+                  assert repeated_state['user_applications_in_season'] == 1
                   sys.exit(0)
               subprocess.run(connection + [directory + ' && df -h && docker system df && docker ps --format "{{.Names}} {{.Image}}" && docker compose --env-file .env -f docker-compose.qa.yml ps && docker compose --env-file .env -f docker-compose.qa.yml logs --tail=80 web'], check=True)
               sys.exit(0)
