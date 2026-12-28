@@ -251,6 +251,18 @@ jobs:
           connection = ['ssh', '-i', os.path.expanduser('~/.ssh/qa_deploy_key'), os.environ['DEPLOY_USER'] + '@' + os.environ['DEPLOY_HOST']]
           directory = 'cd ' + shlex.quote(os.environ['DEPLOY_PATH'])
           if os.environ['QA_ACTION'] == 'diagnose':
+              if os.environ['ACCOUNTS_JSON'] == 'selection-submission-smoke':
+                  remote = directory + ' && docker compose --env-file .env -f docker-compose.qa.yml exec -T web python manage.py shell --verbosity 0'
+                  script = 'QA_RUN_ID = ' + repr(os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT']) + '\n'
+                  script += pathlib.Path('deploy/qa/check_selection_submission.py').read_text(encoding='utf-8')
+                  wrapped = 'exec(compile(' + repr(script) + ', "qa_selection_submission", "exec"))\n'
+                  result = subprocess.run(connection + [remote], input=wrapped, text=True, check=True, stdout=subprocess.PIPE)
+                  lines = [line.lstrip('> ').strip() for line in result.stdout.splitlines()]
+                  report = next((json.loads(line) for line in lines if line.startswith('{"candidate":')), None)
+                  if report is None or report['applications_after_repeat'] != 1:
+                      raise SystemExit('QA submission verification failed')
+                  print(json.dumps(report), flush=True)
+                  sys.exit(0)
               subprocess.run(connection + [directory + ' && df -h && docker system df && docker ps --format "{{.Names}} {{.Image}}" && docker compose --env-file .env -f docker-compose.qa.yml ps && docker compose --env-file .env -f docker-compose.qa.yml logs --tail=80 web'], check=True)
               sys.exit(0)
           if os.environ['QA_ACTION'] == 'seed-nto-demo':
