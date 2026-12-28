@@ -3,6 +3,7 @@ services:
     command: ["dev-reload"]
     environment:
       DEBUG: "true"
+      LOCAL_PHONE_CALL_SIMULATION: ${LOCAL_PHONE_CALL_SIMULATION:-false}
       BASE_URL: http://localhost:8000
       MAILPIT_ENABLED: "true"
       MAILPIT_INBOX_URL: http://127.0.0.1:${MAILPIT_WEB_PORT:-8025}

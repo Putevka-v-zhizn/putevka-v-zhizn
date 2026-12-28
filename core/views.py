@@ -11,7 +11,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password, password_validators_help_text_html
-from django.http import JsonResponse, HttpResponse
+from django.http import Http404, JsonResponse, HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
@@ -326,7 +326,10 @@ def verify_phone_if_needed(request):
             phone = form.cleaned_data['phone']
             pincode = f"{random.randint(1000, 9999)}"
 
-            api_resp = initiate_zvonok_verification(phone, pincode=pincode)
+            api_resp = (
+                {'ok': True} if settings.LOCAL_PHONE_CALL_SIMULATION
+                else initiate_zvonok_verification(phone, pincode=pincode)
+            )
             ok = False
             err_msg = None
             if isinstance(api_resp, dict):
@@ -359,7 +362,49 @@ def wait_for_phone_call(request):
     attempt = request.user.registrationpersonaldata
     return render(request, 'registration/wait_for_phone_call.html', {
         'phone': attempt.phone,
+        'simulate_call': settings.LOCAL_PHONE_CALL_SIMULATION and attempt.current_step == 'wait_for_call',
     })
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def simulate_phone_call(request):
+    if not settings.LOCAL_PHONE_CALL_SIMULATION:
+        raise Http404
+
+    attempt = get_object_or_404(
+        RegistrationPersonalData.objects.select_for_update(),
+        user=request.user,
+    )
+    if attempt.phone_verified and attempt.current_step == 'finish':
+        return redirect('finish_registration')
+    if not attempt.phone or attempt.current_step != 'wait_for_call' or not attempt.email_verified:
+        raise Http404
+
+    _complete_phone_verification(attempt)
+    return redirect('finish_registration')
+
+
+@transaction.atomic
+def _complete_phone_verification(attempt):
+    attempt.phone_verified = True
+    attempt.user.user_info.phone = attempt.phone
+    attempt.user.user_info.save()
+    attempt.current_step = 'finish'
+    attempt.save(update_fields=['phone_verified', 'current_step'])
+
+    user = attempt.user
+    if user and not user.is_active:
+        user.is_active = True
+        user.save(update_fields=['is_active'])
+
+    tg = attempt.telegram_account
+    if tg and not tg.telegram_verified:
+        tg.telegram_verified = True
+        tg.activation_token = None
+        tg.save(update_fields=['telegram_verified', 'activation_token'])
+    logger.info('Номер телефона подтверждён.')
 
 
 def check_phone_call_status(request):
@@ -368,7 +413,7 @@ def check_phone_call_status(request):
     if not attempt or not attempt.phone:
         return JsonResponse({'status': 'error', 'message': 'Незавершенная регистрация не найдена.'}, status=400)
 
-    api_resp = poll_zvonok_status(attempt.phone)
+    api_resp = {} if settings.LOCAL_PHONE_CALL_SIMULATION else poll_zvonok_status(attempt.phone)
     if api_resp is None or api_resp is False:
         return JsonResponse({'status': 'error', 'message': 'Ошибка API zvonok.com.'}, status=502)
 
@@ -378,24 +423,7 @@ def check_phone_call_status(request):
 
     SUCCESS_STATUSES = {'Абонент ответил'}
     if dial_status in SUCCESS_STATUSES:
-        with transaction.atomic():
-            attempt.phone_verified = True
-            attempt.user.user_info.phone = attempt.phone
-            attempt.user.user_info.save()
-            attempt.current_step = 'finish'
-            attempt.save(update_fields=['phone_verified', 'current_step'])
-
-            user = attempt.user
-            if user and not user.is_active:
-                user.is_active = True
-                user.save(update_fields=['is_active'])
-
-            tg = attempt.telegram_account
-            if tg and not tg.telegram_verified:
-                tg.telegram_verified = True
-                tg.activation_token = None
-                tg.save(update_fields=['telegram_verified', 'activation_token'])
-        logger.info('Номер телефона подтверждён.')
+        _complete_phone_verification(attempt)
         return JsonResponse({'status': 'success', 'message': 'Номер телефона успешно подтвержден!'})
 
     return JsonResponse({

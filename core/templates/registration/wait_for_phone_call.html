@@ -4,6 +4,15 @@
 {% block heading %}Подтвердите номер телефона{% endblock %}
 
 {% block step %}
+    {% if simulate_call %}
+        <p class="text-center text-muted mb-4">
+            Локальная проверка номера <span class="fw-semibold">{{ phone }}</span>.
+        </p>
+        <form method="post" action="{% url 'simulate_phone_call' %}" class="text-center">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-primary">Сымитировать ответ на звонок</button>
+        </form>
+    {% else %}
     <p class="text-center text-muted mb-4">
         Чтобы подтвердить номер <span class="fw-semibold">{{ phone }}</span>, пожалуйста, совершите звонок на специальный номер.
     </p>
@@ -18,12 +27,6 @@
 
     <div id="status-message" class="alert alert-info text-center" role="alert">
         Ожидание звонка<span class="dots"></span>
-    </div>
-
-    <div class="text-center mt-4">
-        <a href="{% url 'change_phone_number' %}" class="btn btn-link">
-            Ввести другой номер
-        </a>
     </div>
 
     <style>
@@ -88,4 +91,11 @@
             pollingInterval = setInterval(checkStatus, 3000);
         });
     </script>
+    {% endif %}
+
+    <div class="text-center mt-4">
+        <a href="{% url 'change_phone_number' %}" class="btn btn-link">
+            Ввести другой номер
+        </a>
+    </div>
 {% endblock %}

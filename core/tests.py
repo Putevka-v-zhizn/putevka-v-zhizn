@@ -162,6 +162,36 @@ class RegistrationFlowTests(IntegrationTestCase):
         self.assertIn(f"http://testserver{confirm_path}", mail.outbox[-1].body)
         self.assertRedirects(self.client.get(confirm_path), reverse("connect_telegram"))
 
+    @override_settings(LOCAL_PHONE_CALL_SIMULATION=True)
+    @patch("core.views.poll_zvonok_status")
+    @patch("core.views.initiate_zvonok_verification")
+    def test_local_phone_call_can_be_simulated_from_waiting_page(self, initiate_call, poll_call):
+        user = self.create_finished_candidate("local-phone@example.com")
+        attempt = user.registrationpersonaldata
+        attempt.phone_verified = False
+        attempt.current_step = "phone_verification_needed"
+        attempt.save(update_fields=["phone_verified", "current_step"])
+        self.client.force_login(user)
+
+        simulate_url = reverse("simulate_phone_call")
+        self.assertEqual(self.client.post(simulate_url).status_code, 404)
+        response = self.client.post(reverse("verify_phone_if_needed"), {"phone": "+7 900 000-00-01"})
+        self.assertRedirects(response, reverse("wait_for_phone_call"))
+        self.assertContains(self.client.get(reverse("wait_for_phone_call")), "Сымитировать ответ на звонок")
+        self.assertEqual(self.client.post(reverse("check_phone_call_status")).json()["status"], "pending")
+        self.assertEqual(self.client.get(simulate_url).status_code, 405)
+
+        with self.settings(LOCAL_PHONE_CALL_SIMULATION=False):
+            self.assertNotContains(self.client.get(reverse("wait_for_phone_call")), "Сымитировать ответ на звонок")
+            self.assertEqual(self.client.post(simulate_url).status_code, 404)
+
+        self.assertRedirects(self.client.post(simulate_url), reverse("finish_registration"))
+        attempt.refresh_from_db()
+        self.assertTrue(attempt.phone_verified)
+        self.assertEqual(attempt.current_step, "finish")
+        initiate_call.assert_not_called()
+        poll_call.assert_not_called()
+
     def test_verification_link_has_one_slash_after_host(self):
         from core.services.email_service import get_email_verification_link
 
@@ -183,6 +213,7 @@ class RegistrationFlowTests(IntegrationTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "<html", status_code=200)
 
+    @override_settings(LOCAL_PHONE_CALL_SIMULATION=False)
     @patch("core.views.send_email_verification_code")
     def test_candidate_can_complete_registration_without_external_services(self, send_email):
         email = "new-candidate@example.com"

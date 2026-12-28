@@ -22,6 +22,7 @@ urlpatterns = [
     path('register/complete/', views.finish_registration, name='finish_registration'),
 
     path('register/wait-for-call/', views.wait_for_phone_call, name='wait_for_phone_call'),
+    path('register/simulate-phone-call/', views.simulate_phone_call, name='simulate_phone_call'),
     path('check-call-status/', views.check_phone_call_status, name='check_phone_call_status'),
     path('redirect-registration/', redirect_to_current_step, name='redirect_to_current_step'),
     path('change_phone_number/', views.change_phone_number, name='change_phone_number'),
