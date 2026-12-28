@@ -279,7 +279,7 @@ jobs:
           assert not SelectionApplication.objects.filter(legacy_profile=archived, selection__isnull=False).exists()
           print(json.dumps({'application_id': linked.pk, 'confirmed_profile_id': 1, 'selection_id': linked.selection_id, 'archived_profile_id': 22, 'history_archived': archived.history_archived, 'user_applications_in_season': SelectionApplication.objects.filter(user_id=linked.user_id, selection_id=1).count()}))
           """
-                      remote = compose + read_only + ' web python manage.py shell -c ' + shlex.quote(script)
+                      remote = compose + read_only + ' web python manage.py shell --verbosity 0 -c ' + shlex.quote(script)
                       result = subprocess.run(connection + [remote], text=True, check=True, stdout=subprocess.PIPE)
                       state = json.loads(result.stdout)
                       print(json.dumps(state), flush=True)
