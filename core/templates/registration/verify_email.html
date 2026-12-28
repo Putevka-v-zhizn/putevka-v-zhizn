@@ -4,6 +4,10 @@
         <h1 class="mb-3">Подтверждение email</h1>
         <p>Мы отправили письмо со ссылкой на <strong>{{ email }}</strong>.</p>
 
+        {% if mailpit_inbox_url %}
+            <p><a class="btn btn-outline-primary" href="{{ mailpit_inbox_url }}" target="_blank" rel="noopener">Открыть тестовую почту</a></p>
+        {% endif %}
+
         {% if can_resend_now %}
             <form method="post" action="{% url 'resend_email_code' %}">
                 {% csrf_token %}

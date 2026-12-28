@@ -14,6 +14,7 @@ from zipfile import ZipFile
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.cache import cache
+from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory
 from django.test import TestCase, override_settings
@@ -126,6 +127,41 @@ class IntegrationTestCase(TestCase):
 
 
 class RegistrationFlowTests(IntegrationTestCase):
+    def test_verification_page_shows_mailpit_button_only_when_configured(self):
+        user = User.objects.create_user(username="mailpit@example.com", email="mailpit@example.com")
+        attempt = RegistrationPersonalData.objects.create(user=user, email=user.email)
+        attempt.generate_email_code()
+        self.client.force_login(user)
+        verification_url = reverse("verify_email")
+
+        with self.settings(MAILPIT_INBOX_URL=""):
+            self.assertNotContains(self.client.get(verification_url), "Открыть тестовую почту")
+        with self.settings(MAILPIT_INBOX_URL="http://127.0.0.1:8025"):
+            response = self.client.get(verification_url)
+            self.assertContains(response, "Открыть тестовую почту")
+            self.assertContains(response, 'href="http://127.0.0.1:8025"')
+
+    @override_settings(DEFAULT_FROM_EMAIL="no-reply@example.test")
+    def test_resent_verification_email_contains_a_working_confirmation_link(self):
+        response = self.client.post(reverse("register_initial"), {
+            "email": "resend@example.com",
+            "password": "StrongPass123!",
+            "password_confirm": "StrongPass123!",
+        })
+        self.assertRedirects(response, reverse("verify_email"))
+        attempt = User.objects.get(email="resend@example.com").registrationpersonaldata
+        original_code = attempt.email_verification_code
+        attempt.email_code_sent_at = timezone.now() - timezone.timedelta(minutes=5)
+        attempt.save(update_fields=["email_code_sent_at"])
+
+        self.assertRedirects(self.client.post(reverse("resend_email_code")), reverse("verify_email"))
+        attempt.refresh_from_db()
+        self.assertNotEqual(attempt.email_verification_code, original_code)
+        self.assertEqual(len(mail.outbox), 2)
+        confirm_path = reverse("verify_email_confirm", args=[attempt.email_verification_code])
+        self.assertIn(f"http://testserver{confirm_path}", mail.outbox[-1].body)
+        self.assertRedirects(self.client.get(confirm_path), reverse("connect_telegram"))
+
     def test_verification_link_has_one_slash_after_host(self):
         from core.services.email_service import get_email_verification_link
 

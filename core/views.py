@@ -192,6 +192,7 @@ def verify_email(request):
 
     return render(request, 'registration/verify_email.html', {
         'email': attempt.email,
+        'mailpit_inbox_url': settings.MAILPIT_INBOX_URL,
         'can_resend_now': can_resend_now,
         'can_resend_at': can_resend_at,
         'cooldown_seconds': COOLDOWN_SECONDS,

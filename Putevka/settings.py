@@ -222,6 +222,17 @@ EMAIL_HOST_PASSWORD = os.getenv("YC_EMAIL_PASSWORD")
 EMAIL_TIMEOUT = 10
 
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL")
+MAILPIT_ENABLED = DEBUG and os.getenv("MAILPIT_ENABLED", "false").lower() in {"1", "true", "yes", "on"}
+MAILPIT_INBOX_URL = os.getenv("MAILPIT_INBOX_URL", "").strip() if MAILPIT_ENABLED else ""
+if MAILPIT_INBOX_URL:
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = 'mailpit'
+    EMAIL_PORT = 1025
+    EMAIL_USE_TLS = False
+    EMAIL_HOST_USER = ''
+    EMAIL_HOST_PASSWORD = ''
+    DEFAULT_FROM_EMAIL = 'no-reply@example.test'
+
 CONTACT_EMAIL = os.getenv("CONTACT_EMAIL", "talents@putevka-v-zhizn.ru").strip() or "talents@putevka-v-zhizn.ru"
 
 LOGIN_REDIRECT_URL = '/'
