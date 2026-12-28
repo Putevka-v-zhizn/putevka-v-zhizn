@@ -257,6 +257,7 @@ class UserInfo(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Дата заполнения анкеты")
+    history_archived = models.BooleanField(default=False, editable=False)
 
     tutor_summary = models.TextField(verbose_name="Заметки куратора", blank=True, null=True)
 
@@ -378,6 +379,22 @@ class UserInfo(models.Model):
     class Meta:
         verbose_name = "Анкета участника"
         verbose_name_plural = "Анкеты участников"
+
+
+class SelectionApplication(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="selection_applications")
+    selection = models.ForeignKey(
+        Selection, null=True, on_delete=models.PROTECT, related_name="applications",
+    )
+    legacy_profile = models.OneToOneField(
+        UserInfo, null=True, blank=True, on_delete=models.SET_NULL, related_name="selection_application",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "selection"], name="unique_user_selection_application"),
+        ]
+
 
 def video_upload_to(instance, filename):
     return f"videos/visits/{instance.user_id}/{filename}"
