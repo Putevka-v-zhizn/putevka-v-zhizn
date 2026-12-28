@@ -109,7 +109,7 @@ class NtoApplication(models.Model):
         UNKNOWN = "unknown", "Затрудняюсь ответить"
         DECLINED = "declined", "Не хочу указывать"
 
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="nto_applications")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="nto_applications")
     campaign = models.ForeignKey(NtoCampaign, on_delete=models.PROTECT, related_name="applications")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT, db_index=True)
     last_name = models.CharField(max_length=255, blank=True)

@@ -132,6 +132,34 @@ docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --build 
 
 В обычном режиме с Gunicorn используй `docker compose up -d --build --no-deps web`. В production и QA обработчик уведомлений включён по умолчанию. Production запускает Gunicorn с исходниками из образа и монтирует каталоги данных, логов и собранной статики.
 
+### Симуляция звонка при регистрации
+
+Чтобы проверить подтверждение телефона в локальном Docker без реального звонка, добавь `LOCAL_PHONE_CALL_SIMULATION=true` в `.env` и заново запусти Compose с `docker-compose.reload.yml`. После ввода номера на экране ожидания нажми **«Сымитировать ответ на звонок»**. Django подтвердит номер и завершит регистрацию штатным способом.
+
+По умолчанию симуляция выключена. При `DEBUG=false` она недоступна.
+
+### Тестовая почта Mailpit
+
+Конфигурация `docker-compose.reload.yml` запускает Mailpit и направляет туда почту Django. На шаге подтверждения email нажми **«Открыть тестовую почту»**, открой письмо и перейди по ссылке подтверждения. Ящик доступен по адресу [http://127.0.0.1:8025](http://127.0.0.1:8025). Чтобы сменить порт, задай `MAILPIT_WEB_PORT` в `.env`.
+
+Для локального запуска без автоперезагрузки можно включить Mailpit через `.env`:
+
+```dotenv
+DEBUG=true
+MAILPIT_ENABLED=true
+MAILPIT_INBOX_URL=http://127.0.0.1:8025
+BASE_URL=http://127.0.0.1:8000
+```
+
+`MAILPIT_ENABLED=true` разрешает использовать Mailpit. `MAILPIT_INBOX_URL` задаёт адрес кнопки, а Django отправляет письма через SMTP `mailpit:1025`. `BASE_URL` указывает адрес приложения в ссылках из писем. Чтобы запустить Mailpit в той же сети и применить настройки к обычному `web`, выполни:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.reload.yml up -d --no-deps mailpit
+docker compose up -d web
+```
+
+Для Mailpit нужны одновременно `DEBUG=true`, `MAILPIT_ENABLED=true` и непустая `MAILPIT_INBOX_URL`. В остальных случаях Django использует Postbox.
+
 ## 4. Логи и диагностика
 
 Логи web-контейнера:

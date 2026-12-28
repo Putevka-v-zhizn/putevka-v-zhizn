@@ -23,7 +23,14 @@ class NtoApplicationEventAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request, obj=None):
-        return False
+        match = request.resolver_match
+        if obj is None or match is None or not request.user.has_perm("auth.delete_user"):
+            return False
+
+        # Django checks related objects' permissions while collecting a user deletion.
+        return match.url_name == "auth_user_delete" or (
+            match.url_name == "auth_user_changelist" and request.POST.get("action") == "delete_selected"
+        )
 
 
 class NtoManageAdmin(admin.ModelAdmin):
