@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from django import forms
@@ -10,10 +11,14 @@ from django.dispatch import Signal
 from django.forms import HiddenInput
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect
+from django.utils import timezone
 from formtools.wizard.views import SessionWizardView
 
 from my_study.models import Subject
-from .models import UserInfo, ScholarVideo, UserPersonalData
+from .models import ScholarVideo, Selection, SelectionApplication, UserInfo, UserPersonalData
+
+
+logger = logging.getLogger(__name__)
 
 
 def _sync_user_from_userinfo(userinfo: UserInfo):
@@ -334,27 +339,36 @@ class ApplicationWizard(SessionWizardView):
                 initial[name] = val
         return initial
 
-    @transaction.atomic
-    def process_step(self, form):
-        instance = self.get_form_instance(self.steps.current)
+    def _save_form_data(self, instance, forms):
         normal_fields, m2m_fields = self._get_model_fields()
-
         m2m_to_set = {}
-
-        for field, value in form.cleaned_data.items():
-            if field in normal_fields:
-                setattr(instance, field, value)
-            elif field in m2m_fields:
-                m2m_to_set[field] = value
+        for form in forms:
+            for field, value in form.cleaned_data.items():
+                if field in normal_fields:
+                    setattr(instance, field, value)
+                elif field in m2m_fields:
+                    m2m_to_set[field] = value
 
         instance.save()
-
         for field, value in m2m_to_set.items():
             getattr(instance, field).set(value or [])
-
         _sync_user_from_userinfo(instance)
+        self.user_info_instance = instance
+
+    @transaction.atomic
+    def _save_draft(self, form):
+        instance, _ = UserInfo.objects.select_for_update().get_or_create(user=self.request.user)
+        if instance.is_locked:
+            self.user_info_instance = instance
+            return False
+        self._save_form_data(instance, [form])
+        return True
+
+    def process_step(self, form):
+        self._save_draft(form)
         return super().process_step(form)
 
+    @transaction.atomic
     def done(self, form_list, **kwargs):
         if not settings.APPLICATION_SUBMISSIONS_OPEN:
             messages.info(
@@ -363,26 +377,30 @@ class ApplicationWizard(SessionWizardView):
             )
             return self.render(self.get_form(step=self.steps.current))
 
-        instance = self.get_form_instance(None)
-        normal_fields, m2m_fields = self._get_model_fields()
+        instance, _ = UserInfo.objects.select_for_update().get_or_create(user=self.request.user)
+        if instance.is_locked:
+            return redirect("thank_you")
 
-        m2m_to_set = {}
+        now = timezone.now()
+        try:
+            selection = Selection.objects.get(
+                direction__code__in=("talents", "main"), state=Selection.State.PUBLISHED,
+                opens_at__lte=now, closes_at__gt=now,
+            )
+        except Selection.DoesNotExist:
+            messages.info(self.request, "Приём анкет сейчас закрыт. Черновик сохранён.")
+            return self.render(self.get_form(step=self.steps.current))
+        except Selection.MultipleObjectsReturned:
+            logger.error("More than one published main selection is accepting applications")
+            messages.error(self.request, "Отправка анкеты временно недоступна. Черновик сохранён.")
+            return self.render(self.get_form(step=self.steps.current))
 
-        for form in form_list:
-            for field, value in form.cleaned_data.items():
-                if field in normal_fields:
-                    setattr(instance, field, value)
-                elif field in m2m_fields:
-                    m2m_to_set[field] = value
-
-        instance.form_status = "submitted"
-        wizard_done.send(sender=self.__class__, instance=instance, forms=form_list)
-        instance.save()
-
-        for field, value in m2m_to_set.items():
-            getattr(instance, field).set(value or [])
-
-        _sync_user_from_userinfo(instance)
+        SelectionApplication.objects.get_or_create(user=instance.user, selection=selection)
+        instance.form_status = UserInfo.FormStatus.SUBMITTED
+        self._save_form_data(instance, form_list)
+        transaction.on_commit(
+            lambda: wizard_done.send(sender=self.__class__, instance=instance, forms=form_list),
+        )
         return redirect('thank_you')
 
     def post(self, *args, **kwargs):
@@ -395,21 +413,8 @@ class ApplicationWizard(SessionWizardView):
                 f.required = False
 
             if form.is_valid():
-                instance = self.get_form_instance(self.steps.current)
-                normal_fields, m2m_fields = self._get_model_fields()
-
-                m2m_to_set = {}
-                for field, value in form.cleaned_data.items():
-                    if field in normal_fields:
-                        setattr(instance, field, value)
-                    elif field in m2m_fields:
-                        m2m_to_set[field] = value
-
-                instance.save()
-                for field, value in m2m_to_set.items():
-                    getattr(instance, field).set(value or [])
-
-                _sync_user_from_userinfo(instance)
+                if not self._save_draft(form):
+                    return HttpResponseForbidden()
 
                 from django.http import HttpResponse
                 return HttpResponse(status=204)
