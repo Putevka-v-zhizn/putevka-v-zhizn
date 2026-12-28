@@ -82,13 +82,13 @@ if not User.objects.filter(username=user_name).exists():
 #TODO не хочет запускаться по непонятным причинам
 #python manage.py compilemessages
 
+case "${RUN_BACKGROUND_WORKERS:-true}" in
+    1|True|true|yes|on) python -m production_entry web -- Shadows/notification_worker.py & ;;
+esac
+
 if [ "${1:-}" = "dev-reload" ]; then
     exec python manage.py runserver 0.0.0.0:8000
 fi
-
-case "${RUN_BACKGROUND_WORKERS:-true}" in
-    1|true|yes|on) python -m production_entry web -- Shadows/notification_worker.py & ;;
-esac
 
 # Close database connections at the end of each web request by default.
 export DJANGO_DB_CONN_MAX_AGE="${DJANGO_DB_CONN_MAX_AGE:-0}"
