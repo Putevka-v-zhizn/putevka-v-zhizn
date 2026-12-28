@@ -36,6 +36,7 @@ TELEGRAM_SERVICE_TOKEN = os.getenv("TELEGRAM_SERVICE_TOKEN", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "false").lower() in {"1", "true", "yes", "on"}
+QA_PHONE_AUTO_APPROVE = DEBUG and os.getenv("QA_PHONE_AUTO_APPROVE", "").lower() in {"1", "true", "yes", "on"}
 LOCAL_PHONE_CALL_SIMULATION = DEBUG and os.getenv("LOCAL_PHONE_CALL_SIMULATION", "false").lower() in {
     "1", "true", "yes", "on",
 }
