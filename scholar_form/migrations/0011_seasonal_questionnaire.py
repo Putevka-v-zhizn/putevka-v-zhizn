@@ -38,6 +38,10 @@ def copy_questionnaires(apps, schema_editor):
             for subject in profile.planned_exams.all()
         ], ignore_conflicts=True)
 
+    # Drain deferred PostgreSQL FK checks before Django creates deferred indexes.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
 
 class Migration(migrations.Migration):
 
