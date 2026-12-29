@@ -17,11 +17,11 @@ class SelectionSubmissionTests(TestCase):
         direction = SelectionDirection.objects.create(code="talents", name="Поддержи таланты")
         now = timezone.now()
         cls.selection = Selection.objects.create(
-            direction=direction, academic_year="2026", state=Selection.State.PUBLISHED,
+            pk=SelectionApplication.SEASON_ID, direction=direction, academic_year="2026", state=Selection.State.PUBLISHED,
             opens_at=now - timedelta(days=1), closes_at=now + timedelta(days=1),
         )
         Selection.objects.create(
-            direction=direction, academic_year="2027", state=Selection.State.PUBLISHED,
+            pk=2, direction=direction, academic_year="2027", state=Selection.State.PUBLISHED,
             opens_at=now + timedelta(days=2), closes_at=now + timedelta(days=3),
         )
         cls.user = get_user_model().objects.create_user("selection-candidate")
@@ -76,27 +76,73 @@ class SelectionSubmissionTests(TestCase):
 
     def test_submit_retry_and_resubmit_use_the_same_application(self):
         self.fill_draft()
-        self.assertFalse(SelectionApplication.objects.exists())
-        self.assertRedirects(self.post_step(5), reverse("thank_you"))
+        self.assertEqual(SelectionApplication.objects.get(user=self.user).form_status, UserInfo.FormStatus.DRAFT)
+        with self.captureOnCommitCallbacks() as callbacks:
+            self.assertRedirects(self.post_step(5), reverse("thank_you"))
+            self.assertRedirects(self.post_step(5), reverse("thank_you"))
+        self.assertEqual(len(callbacks), 1)
         application = SelectionApplication.objects.get(user=self.user, selection=self.selection)
         self.assertEqual(UserInfo.objects.get(user=self.user).form_status, UserInfo.FormStatus.SUBMITTED)
-        self.assertRedirects(self.post_step(5), reverse("thank_you"))
         self.assertEqual(SelectionApplication.objects.get(user=self.user).pk, application.pk)
 
-        UserInfo.objects.filter(user=self.user).update(form_status=UserInfo.FormStatus.REVISION)
+        SelectionApplication.objects.filter(user=self.user).update(form_status=UserInfo.FormStatus.REVISION)
+        Selection.objects.filter(pk=self.selection.pk).update(closes_at=timezone.now())
         self.fill_draft()
         self.steps[4]["achievements"] = "Доработанный учебный проект"
         self.assertRedirects(self.post_step(5), reverse("thank_you"))
         self.assertEqual(SelectionApplication.objects.get(user=self.user).pk, application.pk)
         profile = UserInfo.objects.get(user=self.user)
         self.assertEqual(profile.form_status, UserInfo.FormStatus.SUBMITTED)
-        self.assertEqual(profile.achievements, "Доработанный учебный проект")
+        application.refresh_from_db()
+        self.assertEqual(application.achievements, "Доработанный учебный проект")
+        self.assertTrue(application.agree_processing)
+        self.assertEqual(profile.achievements, "")
 
-    def test_missing_selection_preserves_the_draft(self):
+    def test_closed_selection_preserves_the_draft(self):
         Selection.objects.filter(pk=self.selection.pk).update(state=Selection.State.ARCHIVED)
         self.fill_draft()
         self.assertEqual(self.post_step(5).status_code, 200)
         profile = UserInfo.objects.get(user=self.user)
         self.assertEqual(profile.form_status, UserInfo.FormStatus.DRAFT)
-        self.assertEqual(profile.achievements, "Учебный проект")
-        self.assertFalse(SelectionApplication.objects.exists())
+        self.assertEqual(profile.achievements, "")
+        application = SelectionApplication.objects.get(user=self.user)
+        self.assertEqual(application.form_status, UserInfo.FormStatus.DRAFT)
+        self.assertEqual(application.achievements, "Учебный проект")
+
+    def test_autosave_uses_seasonal_answers_and_honors_pause(self):
+        UserInfo.objects.create(user=self.user, city="Профиль")
+        autosave = {
+            "application_wizard-current_step": "step1", "_autosave": "1", "step1-city": "Анкета",
+        }
+        self.assertEqual(self.client.post(self.apply_url, autosave).status_code, 204)
+        application = SelectionApplication.objects.get(user=self.user)
+        self.assertEqual(application.city, "Анкета")
+        self.assertEqual(UserInfo.objects.get(user=self.user).city, "Профиль")
+
+        with self.settings(APPLICATION_WRITES_OPEN=False):
+            self.assertEqual(self.client.get(self.apply_url).status_code, 200)
+            self.assertEqual(self.client.post(self.apply_url, {**autosave, "step1-city": "Правка"}).status_code, 503)
+        application.refresh_from_db()
+        self.assertEqual(application.city, "Анкета")
+
+    def test_staff_revision_updates_seasonal_status(self):
+        profile = UserInfo.objects.create(user=self.user, city="Профиль")
+        application = SelectionApplication.objects.create(
+            user=self.user, selection=self.selection, form_status=UserInfo.FormStatus.SUBMITTED,
+        )
+        staff = get_user_model().objects.create_user("season-staff", is_staff=True)
+        self.client.force_login(staff)
+        url = reverse("staff_profile_detail", args=[self.user.pk])
+        data = {"action_revision": "1", "revision_comment": "Уточните город.", "city": "Анкета"}
+
+        with self.settings(APPLICATION_WRITES_OPEN=False):
+            response = self.client.post(url, data)
+            self.assertEqual(response.status_code, 503, response.headers.get("Location"))
+        self.assertRedirects(self.client.post(url, data), url)
+        profile.refresh_from_db()
+        application.refresh_from_db()
+        self.assertEqual(application.form_status, UserInfo.FormStatus.REVISION)
+        self.assertEqual(application.revision_comment, "Уточните город.")
+        self.assertIsNotNone(application.revision_requested_at)
+        self.assertEqual(application.city, "Анкета")
+        self.assertEqual(profile.city, "Профиль")

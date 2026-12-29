@@ -34,6 +34,7 @@ class TelegramMessageTaskAdmin(admin.ModelAdmin):
 class UserInfoInline(admin.StackedInline):
     model = UserInfo
     form = UserInfoForm
+    readonly_fields = ("form_status", "revision_comment", "revision_requested_at")
     fk_name = 'user'
     can_delete = False
     verbose_name_plural = 'Доп. информация о пользователе'

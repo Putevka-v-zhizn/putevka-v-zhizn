@@ -382,6 +382,8 @@ class UserInfo(models.Model):
 
 
 class SelectionApplication(models.Model):
+    SEASON_ID = 1
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="selection_applications")
     selection = models.ForeignKey(
         Selection, null=True, on_delete=models.PROTECT, related_name="applications",
@@ -389,6 +391,109 @@ class SelectionApplication(models.Model):
     legacy_profile = models.OneToOneField(
         UserInfo, null=True, blank=True, on_delete=models.SET_NULL, related_name="selection_application",
     )
+
+
+    form_status = models.CharField(
+        max_length=20,
+        choices=UserInfo.FormStatus.choices,
+        default=UserInfo.FormStatus.DRAFT,
+        verbose_name="Статус анкеты",
+        db_index=True,
+    )
+    revision_comment = models.TextField(
+        verbose_name="Комментарий к доработке анкеты",
+        blank=True,
+        null=True,
+    )
+    revision_requested_at = models.DateTimeField(
+        verbose_name="Запрошена доработка",
+        blank=True,
+        null=True,
+    )
+    last_name = models.CharField(max_length=255, verbose_name="Фамилия", blank=True)
+    first_name = models.CharField(max_length=255, verbose_name="Имя", blank=True)
+    middle_name = models.CharField(max_length=255, verbose_name="Отчество", blank=True)
+    gender = models.CharField(max_length=10, choices=UserInfo.GENDERS, verbose_name="Пол", null=True, blank=True)
+    birth_date = models.DateField(verbose_name="Дата рождения", null=True, blank=True)
+    region = models.CharField(max_length=1000, verbose_name="Регион проживания", blank=True)
+    city = models.CharField(max_length=1000, verbose_name="Населенный пункт", blank=True)
+    address = models.CharField(max_length=1000, verbose_name="Адрес проживания", blank=True)
+    school_name = models.CharField(max_length=255, verbose_name="Название школы", blank=True)
+    school_address = models.CharField(max_length=1000, verbose_name="Адрес школы", blank=True)
+    class_teacher = models.CharField(max_length=1000, verbose_name="Классный руководитель", blank=True)
+    next_year_class_digit = models.IntegerField(verbose_name="Класс в 2026-2027 учебном году", blank=True, null=True,
+                                                validators=[
+                                                    MinValueValidator(1),
+                                                    MaxValueValidator(11)
+                                                ])
+    class_profile = models.CharField(max_length=255, blank=True, verbose_name="Профиль класса", help_text="при наличии")
+    planned_exams = models.ManyToManyField(
+        Subject,
+        verbose_name="Планируемые экзамены",
+        blank=True,
+        related_name="planned_by_applications"
+    )
+    subject_grades = models.CharField(max_length=1000, verbose_name="Средний балл по профильным предметам за последние 2 отчетных периода", blank=True)
+    olympiad_plans = models.CharField(max_length=10000, verbose_name="Планы участия в олимпиадах", blank=True, help_text='Если не планируешь участвовать, поставь прочерк')
+    admission_path = models.CharField(max_length=10000, verbose_name="Ты планируешь поступать по ЕГЭ или олимпиадам?", blank=True)
+    target_universities = models.CharField(max_length=10000, verbose_name="Приоритетные вузы", blank=True)
+    specializations = models.CharField(max_length=10000, verbose_name="Интересующие направления", blank=True)
+    mother = models.CharField(max_length=10000, verbose_name="Мама", blank=True)
+    father = models.CharField(max_length=10000, verbose_name="Папа", blank=True)
+    legal_guardian = models.CharField(max_length=10000, blank=True, verbose_name="Иной законный представитель")
+    siblings_count = models.IntegerField(verbose_name="Количество братьев и сестёр", null=True, blank=True)
+    siblings_info = models.CharField(max_length=10000, verbose_name="Информация о братьях и сёстрах", blank=True)
+    family_size = models.IntegerField(verbose_name="Общий состав семьи", null=True, blank=True)
+    income_per_member = models.CharField(max_length=255, verbose_name="Среднемесячный доход на 1 члена семьи за последние 12 месяцев (руб.)", blank=True)
+    is_low_income = models.CharField(max_length=10, verbose_name="Имеет ли семья статус малоимущей?", blank=True)
+    receives_subsidy = models.CharField(max_length=255, verbose_name="Получает ли семья субсидии от государства? ", blank=True)
+    other_factors = models.CharField(max_length=10000, blank=True, verbose_name="Какие-либо иные обстоятельства, о которых ты хотел(-а) бы сообщить")
+    has_pc_with_internet = models.CharField(max_length=1000, verbose_name="Есть ли у тебя компьютер/ноутбук с доступом в интернет?",
+                                            blank=True)
+    vk = models.URLField(max_length=500, verbose_name="Ссылка на вк", blank=True, null=True, validators=[validate_vk_id_url])
+    achievements = models.CharField(max_length=10000, verbose_name="Кратко опиши свои достижения за последние два года", blank=True)
+    preparation_plan = models.CharField(max_length=10000, verbose_name="Как ты планируешь свою подготовку к поступлению на следующий год?", blank=True)
+    foundation_help = models.CharField(max_length=10000, verbose_name="Какую помощь ты хочешь получить от Фонда?", blank=True)
+    heard_about_program = models.CharField(max_length=255, verbose_name="Как ты узнал(-а) о программе Фонда?", blank=True)
+    willing_to_participate = models.CharField(max_length=10, verbose_name="Готов(-а) ли ты активно принимать участие в программе Фонда?",
+                                              blank=True)
+    agree_program_conditions = models.BooleanField(
+        verbose_name="Ознакомился(-ась) с условиями Благотворительной программы “Поддержи таланты” (ссылка: https://disk.yandex.ru/d/ESiT-bmIM6r6dQ)",
+        null=True
+    )
+    agree_privacy_policy = models.BooleanField(
+        verbose_name="Согласен(-на) с Политикой конфиденциальности (ссылка: https://disk.yandex.ru/d/I2-TWTBEYwWdXw)",
+        null=True
+    )
+    agree_processing = models.BooleanField(
+        verbose_name="Даю согласие на обработку персональных данных (ссылка: https://disk.yandex.ru/d/kme9vXodYjntrA)",
+        null=True
+    )
+    agree_documents = models.BooleanField(
+        verbose_name="В случае утверждения участия в программе обязуюсь предоставить в Фонд документы, подтверждающие предоставленные данные",
+        null=True
+    )
+    avg_grade_last_period = models.DecimalField(
+        verbose_name="Средний балл успеваемости за последний отчетный период",
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1), MaxValueValidator(100)],
+        help_text="Например: 4.57 или 8.92 (зависит от шкалы в школе).",
+    )
+    family_material_status = models.CharField(
+        max_length=2,
+        choices=UserInfo.FamilyMaterialStatus.choices,
+        blank=True,
+        null=True,
+        verbose_name="Как бы ты оценил(-а) материальное положение вашей семьи?",
+        db_index=True,
+    )
+
+    @property
+    def is_locked(self):
+        return self.form_status not in {UserInfo.FormStatus.DRAFT, UserInfo.FormStatus.REVISION}
 
     class Meta:
         constraints = [

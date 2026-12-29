@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from datetime import timedelta
 
 import requests
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
@@ -17,7 +18,7 @@ from django.core.mail import send_mail
 from django.core.paginator import Paginator, PageNotAnInteger, EmptyPage
 from django.db import transaction
 from django.db.models import Q, Subquery, OuterRef, Count, Exists, CharField, Value, When, Case, IntegerField
-from django.http import Http404, FileResponse, JsonResponse, StreamingHttpResponse
+from django.http import Http404, FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -26,7 +27,6 @@ from django.utils.text import slugify
 from django.views.decorators.http import require_POST, require_GET, require_http_methods
 from docx import Document as WordDocument
 
-from Putevka import settings
 from config import BASE_URL
 from core.bot import send_tg_notification_to_user
 from core.decorators import ensure_registration_gate
@@ -48,7 +48,9 @@ from review_by_tutor.services.interview_xlsx import build_prefilled_interview_xl
 from review_by_tutor.services.staff_users import build_staff_users_queryset, get_staff_users_filters
 from review_by_tutor.utils.contact_form import handle_send_notification
 from review_by_tutor.utils.selection_stages import require_selection_step
-from scholar_form.models import UserInfo, UserPersonalData, ScholarVideo, StaffNote, InterviewInstruction
+from scholar_form.models import (
+    InterviewInstruction, ScholarVideo, Selection, SelectionApplication, StaffNote, UserInfo, UserPersonalData,
+)
 from scholar_form.services.yandex_disk import (
     YandexDiskError,
     build_document_disk_path,
@@ -510,7 +512,8 @@ def staff_letter_download(request, user_id: int):
 @user_passes_test(_staff_check)
 @transaction.atomic
 def staff_profile_detail(request, user_id: int):
-    user_obj = get_object_or_404(User, pk=user_id)
+    users = User.objects.select_for_update() if request.method == "POST" else User.objects
+    user_obj = get_object_or_404(users, pk=user_id)
     profile = get_object_or_404(
         UserInfo.objects.select_related("user"),
         user_id=user_id
@@ -520,27 +523,73 @@ def staff_profile_detail(request, user_id: int):
         handle_send_notification(request, user_obj)
         return redirect("staff_profile_detail", user_id=user_id)
 
+    applications = SelectionApplication.objects.filter(
+        user=user_obj, selection_id=SelectionApplication.SEASON_ID,
+    )
+    application = (applications.select_for_update() if request.method == "POST" else applications).first()
+    application_fields = {
+        field.name for field in SelectionApplication._meta.get_fields()
+        if field.editable and field.name not in {"id", "user", "selection", "legacy_profile"}
+    }
+    initial = {}
+    if application:
+        initial = {name: getattr(application, name) for name in application_fields - {"planned_exams"}}
+        initial["planned_exams"] = list(application.planned_exams.values_list("pk", flat=True))
+
     if request.method == "POST":
-        form = UserInfoStaffForm(request.POST, request.FILES, instance=profile)
+        form = UserInfoStaffForm(request.POST, request.FILES, instance=profile, initial=initial)
+        # This timestamp is set by the revision workflow and has no staff input.
+        form.fields["revision_requested_at"].disabled = True
 
         if form.is_valid():
+            changed = set(form.changed_data) - {"revision_requested_at"}
+            questionnaire_changes = changed & application_fields
+            review = any(
+                action in request.POST for action in ("action_revision", "action_approve", "action_reject")
+            )
+            if questionnaire_changes or review:
+                if not settings.APPLICATION_WRITES_OPEN:
+                    return HttpResponse("Запись анкеты временно приостановлена.", status=503)
+                if application is None:
+                    if not Selection.objects.filter(pk=SelectionApplication.SEASON_ID).exists():
+                        return HttpResponse("Сезон анкеты не найден.", status=503)
+                    application, _ = applications.select_for_update().get_or_create(
+                        user=user_obj, selection_id=SelectionApplication.SEASON_ID,
+                    )
+
+            def save_changes(status=None):
+                profile_fields = changed - application_fields
+                if status is not None or "form_status" in questionnaire_changes:
+                    profile.form_status = status or form.cleaned_data["form_status"]
+                    profile_fields.add("form_status")
+                if profile_fields:
+                    profile.save(update_fields=profile_fields)
+
+                if application and (questionnaire_changes or status is not None):
+                    for field in questionnaire_changes - {"planned_exams"}:
+                        setattr(application, field, form.cleaned_data[field])
+                    if status is not None:
+                        application.form_status = status
+                    if status == UserInfo.FormStatus.REVISION:
+                        application.revision_requested_at = timezone.now()
+                    application.save()
+                    if "planned_exams" in questionnaire_changes:
+                        application.planned_exams.set(form.cleaned_data["planned_exams"])
+                return profile
+
             if "action_save" in request.POST:
-                form.save()
+                save_changes()
                 messages.success(request, "Изменения сохранены.")
                 return redirect("staff_profile_detail", user_id=user_id)
 
             if "action_revision" in request.POST:
-                obj = form.save(commit=False)
-                comment = (obj.revision_comment or "").strip()
+                comment = (form.cleaned_data["revision_comment"] or "").strip()
 
                 if not comment:
                     messages.error(request, "Нужно указать причину доработки (revision_comment).")
                     return redirect("staff_profile_detail", user_id=user_id)
 
-                obj.form_status = "revision"
-                obj.revision_requested_at = timezone.now()
-                obj.save()
-                form.save_m2m()
+                obj = save_changes(UserInfo.FormStatus.REVISION)
 
                 def _notify():
                     try:
@@ -586,10 +635,7 @@ def staff_profile_detail(request, user_id: int):
                 return redirect("staff_profile_detail", user_id=user_id)
 
             if "action_approve" in request.POST:
-                obj = form.save(commit=False)
-                obj.form_status = "approved"
-                obj.save()
-                form.save_m2m()
+                obj = save_changes(UserInfo.FormStatus.APPROVED)
 
                 def _notify():
                     message_text = (
@@ -634,12 +680,9 @@ def staff_profile_detail(request, user_id: int):
                 return redirect("staff_profile_detail", user_id=user_id)
 
             if "action_reject" in request.POST:
-                obj = form.save(commit=False)
-                comment = (obj.revision_comment or "").strip()
+                comment = (form.cleaned_data["revision_comment"] or "").strip()
 
-                obj.form_status = "rejected"
-                obj.save()
-                form.save_m2m()
+                obj = save_changes(UserInfo.FormStatus.REJECTED)
 
                 def _notify():
                     message_text = "Анкета отклонена."
@@ -679,13 +722,13 @@ def staff_profile_detail(request, user_id: int):
                 messages.success(request, "Анкета отклонена. Пользователь будет уведомлён.")
                 return redirect("staff_profile_detail", user_id=user_id)
 
-            form.save()
+            save_changes()
             messages.success(request, "Сохранено.")
             return redirect("staff_profile_detail", user_id=user_id)
 
         messages.error(request, "Исправьте ошибки в форме.")
     else:
-        form = UserInfoStaffForm(instance=profile)
+        form = UserInfoStaffForm(instance=profile, initial=initial)
 
     send_notification_form = SendNotificationForm()
 

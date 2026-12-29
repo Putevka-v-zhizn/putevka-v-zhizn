@@ -49,6 +49,10 @@ APPLICATION_SUBMISSIONS_OPEN = os.getenv("APPLICATION_SUBMISSIONS_OPEN", "true")
     "1", "true", "yes", "on"
 }
 
+APPLICATION_WRITES_OPEN = os.getenv("APPLICATION_WRITES_OPEN", "true").lower() in {
+    "1", "true", "yes", "on",
+}
+
 SELECTION_ADMIN_ENABLED = os.getenv("SELECTION_ADMIN_ENABLED", "true").lower() in {
     "1", "true", "yes", "on"
 }

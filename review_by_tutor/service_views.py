@@ -18,7 +18,7 @@ from family_income.models import (
 from my_study.models import Course, CourseSelection, School
 from review_by_tutor.services.staff_users import build_staff_users_queryset
 from review_by_tutor.views import _staff_check
-from scholar_form.models import UserPersonalData
+from scholar_form.models import SelectionApplication, UserPersonalData
 
 
 def _dt(value):
@@ -340,7 +340,13 @@ def export_users_xlsx(request):
     include_personal_data = request.GET.get("include_personal_data") == "1"
     if include_personal_data and not request.user.has_perm("scholar_form.export_userpersonaldata"):
         raise PermissionDenied
-    qs = build_staff_users_queryset(request)
+    qs = build_staff_users_queryset(request).prefetch_related(Prefetch(
+        "selection_applications",
+        queryset=SelectionApplication.objects.filter(
+            selection_id=SelectionApplication.SEASON_ID,
+        ).prefetch_related("planned_exams"),
+        to_attr="season_questionnaires",
+    ))
     if include_personal_data:
         qs = qs.prefetch_related(Prefetch(
             "personal_data",
@@ -487,14 +493,15 @@ def export_users_xlsx(request):
 
     for user in users:
         ui = getattr(user, "user_info", None)
+        questionnaire = next(iter(user.season_questionnaires), ui)
         tg = getattr(user, "telegram_account", None)
         ml = getattr(user, "motivation_letter", None)
         video = getattr(user, "scholar_video", None)
 
         planned_exams = ""
-        if ui:
+        if questionnaire:
             planned_exams = ", ".join(
-                str(x) for x in ui.planned_exams.all()
+                str(x) for x in questionnaire.planned_exams.all()
             )
 
         tests = list(user.test_assignments.all())
@@ -525,15 +532,15 @@ def export_users_xlsx(request):
                   # User
                   user.email,
 
-                  ui.last_name if ui else "",
-                  ui.first_name if ui else "",
-                  ui.middle_name if ui else "",
-                  ui.gender if ui else "",
-                  _d(ui.birth_date) if ui else "",
+                  questionnaire.last_name if questionnaire else "",
+                  questionnaire.first_name if questionnaire else "",
+                  questionnaire.middle_name if questionnaire else "",
+                  questionnaire.gender if questionnaire else "",
+                  _d(questionnaire.birth_date) if questionnaire else "",
                   ui.phone if ui else "",
-                  ui.region if ui else "",
-                  ui.city if ui else "",
-                  ui.address if ui else "",
+                  questionnaire.region if questionnaire else "",
+                  questionnaire.city if questionnaire else "",
+                  questionnaire.address if questionnaire else "",
 
                   _bool(user.is_staff),
                   _dt(user.date_joined),
@@ -560,54 +567,54 @@ def export_users_xlsx(request):
 
                   # UserInfo
                   ui.selection_step if ui else "",
-                  ui.form_status if ui else "",
-                  ui.revision_comment if ui else "",
-                  _dt(ui.revision_requested_at) if ui else "",
+                  questionnaire.form_status if questionnaire else "",
+                  questionnaire.revision_comment if questionnaire else "",
+                  _dt(questionnaire.revision_requested_at) if questionnaire else "",
                   ui.avatar.url if ui and ui.avatar else "",
                   ui.status if ui else "",
 
 
 
-                  ui.school_name if ui else "",
-                  ui.school_address if ui else "",
-                  ui.class_teacher if ui else "",
-                  ui.next_year_class_digit if ui else "",
-                  ui.class_profile if ui else "",
+                  questionnaire.school_name if questionnaire else "",
+                  questionnaire.school_address if questionnaire else "",
+                  questionnaire.class_teacher if questionnaire else "",
+                  questionnaire.next_year_class_digit if questionnaire else "",
+                  questionnaire.class_profile if questionnaire else "",
                   planned_exams,
-                  ui.subject_grades if ui else "",
+                  questionnaire.subject_grades if questionnaire else "",
 
-                  ui.olympiad_plans if ui else "",
-                  ui.admission_path if ui else "",
-                  ui.target_universities if ui else "",
-                  ui.specializations if ui else "",
+                  questionnaire.olympiad_plans if questionnaire else "",
+                  questionnaire.admission_path if questionnaire else "",
+                  questionnaire.target_universities if questionnaire else "",
+                  questionnaire.specializations if questionnaire else "",
 
-                  ui.mother if ui else "",
-                  ui.father if ui else "",
-                  ui.legal_guardian if ui else "",
-                  ui.siblings_count if ui else "",
-                  ui.siblings_info if ui else "",
-                  ui.family_size if ui else "",
-                  ui.income_per_member if ui else "",
-                  ui.is_low_income if ui else "",
-                  ui.receives_subsidy if ui else "",
-                  ui.other_factors if ui else "",
-                  ui.has_pc_with_internet if ui else "",
+                  questionnaire.mother if questionnaire else "",
+                  questionnaire.father if questionnaire else "",
+                  questionnaire.legal_guardian if questionnaire else "",
+                  questionnaire.siblings_count if questionnaire else "",
+                  questionnaire.siblings_info if questionnaire else "",
+                  questionnaire.family_size if questionnaire else "",
+                  questionnaire.income_per_member if questionnaire else "",
+                  questionnaire.is_low_income if questionnaire else "",
+                  questionnaire.receives_subsidy if questionnaire else "",
+                  questionnaire.other_factors if questionnaire else "",
+                  questionnaire.has_pc_with_internet if questionnaire else "",
 
-                  ui.vk if ui else "",
-                  ui.achievements if ui else "",
-                  ui.preparation_plan if ui else "",
-                  ui.foundation_help if ui else "",
-                  ui.heard_about_program if ui else "",
-                  ui.willing_to_participate if ui else "",
+                  questionnaire.vk if questionnaire else "",
+                  questionnaire.achievements if questionnaire else "",
+                  questionnaire.preparation_plan if questionnaire else "",
+                  questionnaire.foundation_help if questionnaire else "",
+                  questionnaire.heard_about_program if questionnaire else "",
+                  questionnaire.willing_to_participate if questionnaire else "",
 
-                  _bool(ui.agree_program_conditions) if ui else "",
-                  _bool(ui.agree_privacy_policy) if ui else "",
-                  _bool(ui.agree_processing) if ui else "",
-                  _bool(ui.agree_documents) if ui else "",
+                  _bool(questionnaire.agree_program_conditions) if questionnaire else "",
+                  _bool(questionnaire.agree_privacy_policy) if questionnaire else "",
+                  _bool(questionnaire.agree_processing) if questionnaire else "",
+                  _bool(questionnaire.agree_documents) if questionnaire else "",
 
                   ui.tutor_summary if ui else "",
-                  ui.avg_grade_last_period if ui else "",
-                  ui.family_material_status if ui else "",
+                  questionnaire.avg_grade_last_period if questionnaire else "",
+                  questionnaire.family_material_status if questionnaire else "",
                   ui.internal_study_profile if ui else "",
 
                   _bool(ui.is_large_family) if ui else "",

@@ -4,12 +4,12 @@ from pathlib import Path
 from django import forms
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import models
 from django.db import transaction
 from django.dispatch import Signal
 from django.forms import HiddenInput
-from django.http import HttpResponseForbidden
+from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import redirect
 from django.utils import timezone
 from formtools.wizard.views import SessionWizardView
@@ -65,7 +65,7 @@ class PersonalForm(forms.ModelForm):
     )
 
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = [
             'last_name', 'first_name', 'middle_name', 'gender', 'birth_date', 'vk', 'region', 'city', 'address'
         ]
@@ -111,7 +111,7 @@ class EducationForm(forms.ModelForm):
     )
 
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = [
             'school_name',
             'school_address',
@@ -146,7 +146,7 @@ class EducationForm(forms.ModelForm):
 
 class AdmissionForm(forms.ModelForm):
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = [
             'olympiad_plans', 'admission_path', 'target_universities', 'specializations'
         ]
@@ -171,7 +171,7 @@ class AdmissionForm(forms.ModelForm):
 
 class FamilyForm(forms.ModelForm):
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = [
             'mother',
             'father',
@@ -233,7 +233,7 @@ class AdditionalForm(forms.ModelForm):
     )
 
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = [
             'achievements', 'preparation_plan', 'foundation_help',
             'heard_about_program', 'willing_to_participate',
@@ -270,37 +270,44 @@ TEMPLATES = {
 
 
 class ApplicationWizard(SessionWizardView):
-    def _get_model_fields(self):
-        normal = set()
-        m2m = set()
-        for f in UserInfo._meta.get_fields():
-            if f.auto_created and not f.concrete:
-                continue
-            if isinstance(f, models.ManyToManyField):
-                m2m.add(f.name)
-            elif getattr(f, "attname", None):
-                normal.add(f.name)
-        return normal, m2m
-
     def get_template_names(self):
         return [TEMPLATES[self.steps.current]]
 
     def get_form_instance(self, step):
-        if not hasattr(self, 'user_info_instance'):
-            try:
-                self.user_info_instance = UserInfo.objects.get(user=self.request.user)
-            except UserInfo.DoesNotExist:
-                self.user_info_instance = UserInfo(user=self.request.user)
-        return self.user_info_instance
+        if not hasattr(self, "_application"):
+            self._application = SelectionApplication.objects.filter(
+                user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
+            ).first() or SelectionApplication(
+                user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
+            )
+        return self._application
+
+    def _lock_application(self):
+        if not Selection.objects.filter(pk=SelectionApplication.SEASON_ID).exists():
+            return None
+        get_user_model().objects.select_for_update().get(pk=self.request.user.pk)
+        application, _ = SelectionApplication.objects.select_for_update().get_or_create(
+            user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
+        )
+        self._application = application
+        return application
+
+    def _submission_open(self):
+        if not settings.APPLICATION_SUBMISSIONS_OPEN:
+            return False
+        now = timezone.now()
+        return Selection.objects.filter(
+            pk=SelectionApplication.SEASON_ID,
+            direction__code__in=("talents", "main"), state=Selection.State.PUBLISHED,
+            opens_at__lte=now, closes_at__gt=now,
+        ).exists()
 
     def get_form(self, step=None, data=None, files=None):
         form = super().get_form(step, data, files)
 
         instance = self.get_form_instance(step or self.steps.current)
 
-        locked = getattr(instance, "form_status", "draft") in {"submitted", "clarification", "approved", "rejected"}
-
-        if locked:
+        if instance.is_locked:
             for name, field in form.fields.items():
                 if isinstance(field.widget, HiddenInput):
                     continue
@@ -324,44 +331,25 @@ class ApplicationWizard(SessionWizardView):
 
         return form
 
-    def get_form_initial(self, step):
-        instance = self.get_form_instance(step)
-        initial = {}
-        form_class = self.form_list[step]
-        model_fields = {f.name for f in UserInfo._meta.get_fields() if getattr(f, 'attname', None)}
-        for name in form_class.base_fields.keys():
-            if name in model_fields:
-                val = getattr(instance, name, None)
-
-                if hasattr(val, "all") and hasattr(val, "values_list"):
-                    val = list(val.values_list("pk", flat=True))
-
-                initial[name] = val
-        return initial
-
-    def _save_form_data(self, instance, forms):
-        normal_fields, m2m_fields = self._get_model_fields()
-        m2m_to_set = {}
+    def _save_form_data(self, application, forms):
+        exams = None
         for form in forms:
             for field, value in form.cleaned_data.items():
-                if field in normal_fields:
-                    setattr(instance, field, value)
-                elif field in m2m_fields:
-                    m2m_to_set[field] = value
-
-        instance.save()
-        for field, value in m2m_to_set.items():
-            getattr(instance, field).set(value or [])
-        _sync_user_from_userinfo(instance)
-        self.user_info_instance = instance
+                if field == "planned_exams":
+                    exams = value
+                else:
+                    setattr(application, field, value)
+        application.save()
+        if exams is not None:
+            application.planned_exams.set(exams)
 
     @transaction.atomic
     def _save_draft(self, form):
-        instance, _ = UserInfo.objects.select_for_update().get_or_create(user=self.request.user)
-        if instance.is_locked:
-            self.user_info_instance = instance
+        application = self._lock_application()
+        if application is None or application.is_locked:
             return False
-        self._save_form_data(instance, [form])
+        self._save_form_data(application, [form])
+        UserInfo.objects.get_or_create(user=application.user)
         return True
 
     def process_step(self, form):
@@ -370,38 +358,25 @@ class ApplicationWizard(SessionWizardView):
 
     @transaction.atomic
     def done(self, form_list, **kwargs):
-        if not settings.APPLICATION_SUBMISSIONS_OPEN:
-            messages.info(
-                self.request,
-                "Приём анкет завершён. Черновик сохранён, но отправка недоступна.",
-            )
+        application = self._lock_application()
+        if application is None:
+            messages.error(self.request, "Отправка анкеты временно недоступна.")
             return self.render(self.get_form(step=self.steps.current))
-
-        instance, _ = UserInfo.objects.select_for_update().get_or_create(user=self.request.user)
-        if instance.is_locked:
+        if application.is_locked:
             return redirect("thank_you")
-
-        now = timezone.now()
-        try:
-            selection = Selection.objects.get(
-                direction__code__in=("talents", "main"), state=Selection.State.PUBLISHED,
-                opens_at__lte=now, closes_at__gt=now,
-            )
-        except Selection.DoesNotExist:
-            messages.info(self.request, "Приём анкет сейчас закрыт. Черновик сохранён.")
-            return self.render(self.get_form(step=self.steps.current))
-        except Selection.MultipleObjectsReturned:
-            logger.error("More than one published main selection is accepting applications")
-            messages.error(self.request, "Отправка анкеты временно недоступна. Черновик сохранён.")
+        if application.form_status != UserInfo.FormStatus.REVISION and not self._submission_open():
+            messages.info(self.request, "Приём анкет завершён. Черновик сохранён.")
             return self.render(self.get_form(step=self.steps.current))
 
-        SelectionApplication.objects.get_or_create(user=instance.user, selection=selection)
-        instance.form_status = UserInfo.FormStatus.SUBMITTED
-        self._save_form_data(instance, form_list)
-        transaction.on_commit(
-            lambda: wizard_done.send(sender=self.__class__, instance=instance, forms=form_list),
+        application.form_status = UserInfo.FormStatus.SUBMITTED
+        self._save_form_data(application, form_list)
+        UserInfo.objects.update_or_create(
+            user=application.user, defaults={"form_status": application.form_status},
         )
-        return redirect('thank_you')
+        transaction.on_commit(
+            lambda: wizard_done.send(sender=self.__class__, instance=application, forms=form_list),
+        )
+        return redirect("thank_you")
 
     def post(self, *args, **kwargs):
         request = self.request
@@ -416,7 +391,6 @@ class ApplicationWizard(SessionWizardView):
                 if not self._save_draft(form):
                     return HttpResponseForbidden()
 
-                from django.http import HttpResponse
                 return HttpResponse(status=204)
 
             return self.render(self.get_form_step_data(form))
@@ -430,7 +404,7 @@ class ApplicationWizard(SessionWizardView):
         locked = instance.form_status in {"submitted", "clarification", "approved", "rejected"}
 
         step = request.GET.get("step")
-        if locked and step:
+        if instance.is_locked and step:
             all_steps = list(self.get_form_list().keys())
             if step in all_steps:
                 self.storage.current_step = step
@@ -438,18 +412,11 @@ class ApplicationWizard(SessionWizardView):
 
         return response
 
-    def get_context_data(self, form, **kwargs):
-        context = super().get_context_data(form=form, **kwargs)
-        context["active"] = "apply"
-        return context
-
-    def is_locked(self) -> bool:
-        instance = self.get_form_instance(self.steps.current)
-        return getattr(instance, "form_status", "draft") in {"submitted", "clarification", "approved", "rejected"}
-
     def dispatch(self, request, *args, **kwargs):
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
-            instance = self.get_form_instance(getattr(self, "steps", None).current if hasattr(self, "steps") else None)
+            if not settings.APPLICATION_WRITES_OPEN:
+                return HttpResponse("Запись анкеты временно приостановлена.", status=503)
+            instance = self.get_form_instance(None)
 
             locked = getattr(instance, "form_status", "draft") in {"submitted", "clarification", "approved", "rejected"}
 
@@ -466,8 +433,14 @@ class ApplicationWizard(SessionWizardView):
         context = super().get_context_data(form=form, **kwargs)
         instance = self.get_form_instance(self.steps.current)
         context["active"] = "apply"
-        context["is_locked"] = getattr(instance, "form_status", "draft") in {"submitted", "clarification", "approved", "rejected"}
-        context["application_submission_closed"] = not settings.APPLICATION_SUBMISSIONS_OPEN
+        context["is_locked"] = instance.is_locked or not settings.APPLICATION_WRITES_OPEN
+        context["application_writes_paused"] = not settings.APPLICATION_WRITES_OPEN
+        context["application_submission_closed"] = (
+            instance.form_status != UserInfo.FormStatus.REVISION and not self._submission_open()
+        )
+        context["revision_comment"] = (
+            instance.revision_comment if instance.form_status == UserInfo.FormStatus.REVISION else None
+        )
         return context
 
 
