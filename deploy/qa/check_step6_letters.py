@@ -11,6 +11,7 @@ from django.contrib.auth import get_user_model
 from django.db import connection, connections, models, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import Client, override_settings
+from django.test.utils import setup_test_environment
 from django.urls import reverse
 from django.utils import timezone
 
@@ -29,6 +30,7 @@ print("QA_DATABASE postgresql and step 6 migration verified")
 host = urlsplit(os.environ["BASE_URL"]).hostname
 User = get_user_model()
 suffix = uuid4().hex[:12]
+setup_test_environment()
 # The test client runs in the same process and shares the outer transaction.
 # Its request and streaming-response hooks must keep this connection open.
 with patch.object(connections["default"], "close_if_unusable_or_obsolete"), transaction.atomic():
@@ -95,7 +97,9 @@ with patch.object(connections["default"], "close_if_unusable_or_obsolete"), tran
         assert candidate_client.post(submit_url, payload, secure=True).status_code == 503
         assert staff_client.post(detail_url, {"admin_score": "43"}, secure=True).status_code == 503
     response = candidate_client.post(submit_url, payload, secure=True)
-    assert response.status_code == 302, response.status_code
+    if response.status_code != 302:
+        form = response.context.get("form") if response.context else None
+        raise AssertionError((response.status_code, form.errors.as_text() if form is not None else "no form"))
     letter.refresh_from_db()
     assert letter.status == MotivationLetter.Status.SUBMITTED and letter.letter_text == revised
     assert list(letter.versions.order_by("pk").values_list("letter_text", flat=True)) == [original, revised]
