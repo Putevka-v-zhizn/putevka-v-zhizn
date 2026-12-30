@@ -62,7 +62,6 @@ class Migration(migrations.Migration):
                 ('letter', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='versions', to='core.motivationletter')),
             ],
         ),
-        migrations.RunPython(bind_existing_letters, prevent_loss_of_letter_history),
         migrations.AddConstraint(
             model_name="motivationletter",
             constraint=models.UniqueConstraint(
@@ -70,4 +69,5 @@ class Migration(migrations.Migration):
                 name="one_unbound_letter_per_user",
             ),
         ),
+        migrations.RunPython(bind_existing_letters, prevent_loss_of_letter_history),
     ]

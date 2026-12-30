@@ -240,7 +240,8 @@ jobs:
             "http://$address/metrics")"
           test "$metrics_status" = 200
           if [ "$MIGRATE_MOTIVATION_LETTERS" = true ]; then
-            compose exec -T -e STEP6_SMOKE_HOST="$deploy_healthcheck_host" web               python manage.py shell --verbosity 0 < deploy/production/check_step6_letters.py
+            compose exec -T -e STEP6_SMOKE_HOST="$deploy_healthcheck_host" web \
+              python manage.py shell --verbosity 0 < deploy/production/check_step6_letters.py
           fi
           if [ "$VERIFY_SEASONAL_QUESTIONNAIRE" = true ]; then
             compose exec -T web python manage.py check_seasonal_questionnaire --host "$deploy_healthcheck_host"
