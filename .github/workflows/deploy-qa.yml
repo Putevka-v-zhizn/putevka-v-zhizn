@@ -270,6 +270,19 @@ jobs:
           connection = ['ssh', '-i', os.path.expanduser('~/.ssh/qa_deploy_key'), os.environ['DEPLOY_USER'] + '@' + os.environ['DEPLOY_HOST']]
           directory = 'cd ' + shlex.quote(os.environ['DEPLOY_PATH'])
           if os.environ['QA_ACTION'] == 'diagnose':
+              if os.environ['ACCOUNTS_JSON'] == 'step6-letter-smoke':
+                  remote = directory + ' && docker compose --env-file .env -f docker-compose.qa.yml exec -T web python manage.py shell --verbosity 0'
+                  script = pathlib.Path('deploy/qa/check_step6_letters.py').read_text(encoding='utf-8')
+                  wrapped = 'exec(compile(' + repr(script) + ', "qa_step6_letters", "exec"))
+'
+                  result = subprocess.run(connection + [remote], input=wrapped, text=True, check=True, stdout=subprocess.PIPE)
+                  lines = [line.lstrip('> ').strip() for line in result.stdout.splitlines()]
+                  for line in lines:
+                      if line.startswith(('QA_DATABASE ', 'STEP6_QA_OK ')):
+                          print(line)
+                  if not any(line.startswith('STEP6_QA_OK ') for line in lines):
+                      raise SystemExit('Step 6 QA smoke did not report success')
+                  sys.exit(0)
               subprocess.run(connection + [directory + ' && df -h && docker system df && docker ps --format "{{.Names}} {{.Image}}" && docker compose --env-file .env -f docker-compose.qa.yml ps && docker compose --env-file .env -f docker-compose.qa.yml logs --tail=80 web'], check=True)
               sys.exit(0)
           if os.environ['QA_ACTION'] == 'seed-nto-demo':
