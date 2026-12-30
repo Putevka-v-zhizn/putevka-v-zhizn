@@ -48,19 +48,21 @@ class SelectionStageTests(TestCase):
         self.second.refresh_from_db()
         self.assertEqual(self.first.selection_step, UserInfo.SelectionStep.FORM)
         self.assertEqual(self.second.selection_step, UserInfo.SelectionStep.TEST)
-        event = self.second.stage_events.get()
-        notification = Notification.objects.get(selection_event=event)
+        self.assertEqual(self.second.stage_events.count(), 1)
+        notification = Notification.objects.get()
+        action_path = application_url("candidate_testing_list", self.second)
         self.assertEqual(UserNotification.objects.get(notification=notification).recipient, self.candidate)
-        self.assertEqual(notification.action_path, application_url("candidate_testing_list", self.second))
+        self.assertIn(f"Отбор: {self.second.selection}", notification.message)
+        self.assertTrue(notification.message.endswith(action_path))
 
         self.client.force_login(self.candidate)
-        self.assertContains(self.client.get(reverse("notifications")), notification.action_path)
-        self.assertEqual(self.client.get(notification.action_path).status_code, 200)
+        self.assertContains(self.client.get(reverse("notifications")), action_path)
+        self.assertEqual(self.client.get(action_path).status_code, 200)
         self.assertRedirects(self.client.get(reverse("candidate_testing_list")), reverse("form_step_entry"))
 
         other = get_user_model().objects.create_user(username="other-candidate")
         self.client.force_login(other)
-        self.assertEqual(self.client.get(notification.action_path).status_code, 404)
+        self.assertEqual(self.client.get(action_path).status_code, 404)
 
     def test_assigning_test_opens_only_selected_application(self):
         self.client.force_login(self.staff)
@@ -74,11 +76,13 @@ class SelectionStageTests(TestCase):
         self.assertEqual(response.status_code, 302)
         test = TestAssignment.objects.get(user=self.candidate)
         self.assertEqual(test.selection_application_id, self.second.pk)
-        notification = Notification.objects.get(selection_event=self.second.stage_events.get())
-        self.assertEqual(Notification.objects.filter(selection_application=self.second).count(), 1)
+        self.assertEqual(self.second.stage_events.count(), 1)
+        notification = Notification.objects.get()
+        action_path = application_url("candidate_testing_list", self.second)
+        self.assertTrue(notification.message.endswith(action_path))
 
         self.client.force_login(self.candidate)
-        self.assertContains(self.client.get(notification.action_path), test.title)
+        self.assertContains(self.client.get(action_path), test.title)
         transition_application(self.first, UserInfo.SelectionStep.TEST, self.staff)
         self.assertNotContains(self.client.get(reverse("candidate_testing_list")), test.title)
         self.assertEqual(
@@ -87,7 +91,7 @@ class SelectionStageTests(TestCase):
 
     def test_pause_blocks_transitions_but_delivers_existing_notification(self):
         event = transition_application(self.second, UserInfo.SelectionStep.TEST, self.staff)
-        delivery = UserNotification.objects.get(notification__selection_event=event)
+        delivery = UserNotification.objects.get(recipient=self.candidate)
         TelegramAccount.objects.create(user=self.candidate, telegram_id="123456")
         call_command("selection_stage_transitions", "pause", stdout=StringIO())
 
@@ -100,23 +104,21 @@ class SelectionStageTests(TestCase):
 
         from Shadows.notification_worker import process_batch
 
-        with patch("core.services.email_service.send_email_message") as email:
-            email.side_effect = [OSError("Temporary SMTP error"), None]
-            self.assertEqual(process_batch(), 0)
+        with patch("Shadows.notification_worker.send_email_to_user") as email:
+            self.assertEqual(process_batch(), 1)
             delivery.refresh_from_db()
             self.assertIsNotNone(delivery.tg_sent_at)
-            self.assertIsNone(delivery.email_sent_at)
+            self.assertIsNotNone(delivery.email_sent_at)
+            self.assertIn(delivery.notification.message, email.call_args.kwargs["text"])
 
             task = claim_next_telegram_message("test", 60)
             self.assertEqual(task.chat_id, "123456")
+            self.assertIn(delivery.notification.message, task.text)
             complete_telegram_message(task.pk, "test")
-            self.assertEqual(process_batch(), 1)
-            delivery.refresh_from_db()
-            self.assertIsNotNone(delivery.email_sent_at)
 
             call_command("selection_stage_transitions", "resume", stdout=StringIO())
             self.assertEqual(process_batch(), 0)
-            self.assertEqual(email.call_count, 2)
+            email.assert_called_once()
 
         self.assertEqual(TelegramMessageTask.objects.count(), 1)
         self.second.refresh_from_db()

@@ -752,13 +752,6 @@ class TelegramMessageTask(models.Model):
 
 class Notification(models.Model):
     message = models.TextField(verbose_name='Сообщение')
-    selection_application = models.ForeignKey(
-        "scholar_form.SelectionApplication", null=True, blank=True, on_delete=models.CASCADE,
-    )
-    selection_event = models.OneToOneField(
-        "scholar_form.SelectionStageEvent", null=True, blank=True, on_delete=models.SET_NULL,
-    )
-    action_path = models.CharField(max_length=255, blank=True)
 
     recipients = models.ManyToManyField(
         settings.AUTH_USER_MODEL,

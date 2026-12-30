@@ -9,9 +9,6 @@
 
         <div class="flex-grow-1">
           <div class="fw-semibold text-break">{{ n.message|truncatechars:120 }}</div>
-          {% if n.action_path %}
-            <a href="{{ n.action_path }}">Открыть этап заявки</a>
-          {% endif %}
           <div class="small text-muted">От: {{ n.public_sender_name }}</div>
           <div class="small text-secondary">{{ n.created_at|date:"d.m.Y H:i" }}</div>
           <div class="small text-muted mt-1">

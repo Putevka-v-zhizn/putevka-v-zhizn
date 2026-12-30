@@ -5,6 +5,7 @@ from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 
+from config import BASE_URL
 from core.models import Notification, UserNotification
 from scholar_form.models import SelectionApplication, SelectionStageControl, SelectionStageEvent, UserInfo
 
@@ -66,12 +67,11 @@ def transition_application(application, new_step, actor, *, test=None, notificat
         )
 
     if event or test is not None:
+        message = notification_message or f"Теперь ты на этапе отбора: {application.get_selection_step_display()}."
+        url = application_url(STAGE_ROUTES[requested_step], application)
         notification = Notification.objects.create(
-            message=notification_message or f"Теперь ты на этапе отбора: {application.get_selection_step_display()}.",
+            message=f"{message}\nОтбор: {application.selection}\nСсылка: {BASE_URL.rstrip('/')}{url}",
             sender=actor,
-            selection_application=application,
-            selection_event=event,
-            action_path=application_url(STAGE_ROUTES[requested_step], application),
         )
         UserNotification.objects.create(notification=notification, recipient_id=application.user_id)
 
