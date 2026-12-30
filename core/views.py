@@ -20,12 +20,13 @@ from django.views.decorators.http import require_POST, require_http_methods
 import config
 from review_by_tutor.utils.selection_stages import require_selection_step
 from .decorators import ensure_registration_gate
+from .ai_tasks import enqueue_motivation_letter_review
 from .forms import CustomUserCreationForm, RegistrationForm, VerifyEmailForm, PhoneNumberForm, MotivationLetterForm, \
     FeedbackForm
 from .models import TelegramAccount, RegistrationPersonalData, MotivationLetterInstruction
 from scholar_form.models import UserInfo
 from scholar_form.services.selection_stages import application_url
-from datetime import datetime, timedelta
+from datetime import timedelta
 from .models import MotivationLetter
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -472,47 +473,46 @@ def finish_registration(request):
 @ensure_registration_gate('protected')
 @require_selection_step(UserInfo.SelectionStep.ML)
 @login_required
+@transaction.atomic
 def motivation_letter(request):
     user = request.user
     application = request.selection_application
     return_url = (
         application_url("motivation_letter", application)
-        if request.GET.get("application_id") else reverse("motivation_letter")
+        if request.GET.get("application_id") or request.POST.get("application_id")
+        else reverse("motivation_letter")
     )
-    instruction = MotivationLetterInstruction.get_current()
-    letter = None
-    is_new_letter = True
+    if request.method == "POST" and "submit" in request.POST and settings.MOTIVATION_LETTERS_PAUSED:
+        return HttpResponse("Отправка писем временно приостановлена.", status=503)
 
-    try:
-        letter = MotivationLetter.objects.get(user=user)
-        is_new_letter = False
-    except MotivationLetter.DoesNotExist:
-        letter = MotivationLetter.objects.create(user=user)
+    instruction = MotivationLetterInstruction.get_current()
+    letter, is_new_letter = MotivationLetter.objects.get_for_update_or_create(user, application)
 
     if request.method == 'POST':
         if letter and letter.status == MotivationLetter.Status.SUBMITTED:
             messages.warning(request, 'Письмо уже отправлено и не может быть отредактировано.')
             return redirect(return_url)
 
+        resubmission = letter.status == MotivationLetter.Status.REVISION
         form = MotivationLetterForm(request.POST, instance=letter)
 
         if form.is_valid():
             saved_letter = form.save(commit=False)
 
-            if is_new_letter:
-                saved_letter.user = user
-            else:
-                original_letter_instance = MotivationLetter.objects.get(pk=letter.pk)
-                if not original_letter_instance.admin_rating:
-                    saved_letter.gpt_review = None
-
             if 'submit' in request.POST:
                 saved_letter.status = MotivationLetter.Status.SUBMITTED
-                saved_letter.submitted_at = datetime.now()
+                saved_letter.submitted_at = timezone.now()
 
                 try:
                     saved_letter.full_clean()
-                    saved_letter.save()
+                    with transaction.atomic():
+                        saved_letter._recording_submission = True
+                        saved_letter.save()
+                        saved_letter.versions.create(
+                            letter_text=saved_letter.letter_text,
+                            submitted_at=saved_letter.submitted_at,
+                        )
+                        enqueue_motivation_letter_review(saved_letter, resubmission=resubmission)
                     messages.success(request, 'Письмо отправлено. Дальнейшее редактирование невозможно.')
                     logger.info('Мотивационное письмо отправлено пользователем %s', user.pk)
                     return redirect(return_url)
@@ -520,7 +520,6 @@ def motivation_letter(request):
                     form.add_error(None, e)
                     messages.error(request, 'Не удалось отправить письмо. Проверьте ошибки.')
             else:
-                saved_letter.status = MotivationLetter.Status.DRAFT
                 saved_letter.save()
                 messages.success(request, 'Черновик успешно сохранён!')
                 logger.info('Черновик мотивационного письма сохранён пользователем %s', user.pk)
@@ -546,25 +545,19 @@ def motivation_letter(request):
 @login_required
 @require_selection_step(UserInfo.SelectionStep.ML)
 @require_POST
+@transaction.atomic
 def motivation_letter_autosave(request):
     user = request.user
     text = (request.POST.get("letter_text") or "").strip()
 
-    letter, created = MotivationLetter.objects.get_or_create(
-        user=user,
-        defaults={
-            "letter_text": text,
-            "status": MotivationLetter.Status.DRAFT,
-        },
-    )
+    letter, _ = MotivationLetter.objects.get_for_update_or_create(user, request.selection_application)
 
     if letter.status == MotivationLetter.Status.SUBMITTED:
         return HttpResponse("Письмо уже отправлено — автосохранение отключено.", status=400)
-    if letter.admin_rating:
+    if letter.admin_rating and letter.status != MotivationLetter.Status.REVISION:
         return HttpResponse("Письмо уже оценено администратором — редактирование запрещено.", status=400)
 
     letter.letter_text = text
-    letter.status = MotivationLetter.Status.DRAFT
 
     try:
         letter.full_clean()

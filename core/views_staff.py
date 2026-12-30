@@ -1,4 +1,6 @@
 from django.apps import apps
+
+from core.models import MotivationLetter
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
@@ -40,7 +42,7 @@ class StaffScholarDossierView(TemplateView):
 
         User = apps.get_model("auth", "User")
         user = get_object_or_404(
-            User.objects.select_related("user_info", "scholar_video", "telegram_account", "motivation_letter"),
+            User.objects.select_related("user_info", "scholar_video", "telegram_account"),
             pk=user_id
         )
 
@@ -50,7 +52,8 @@ class StaffScholarDossierView(TemplateView):
 
         uinfo = UserInfo.objects.get_or_create(user=user)[0]
         video = getattr(user, "scholar_video", None)
-        ml = getattr(user, "motivation_letter", None)
+        application = selection_application_for(self.request, user)
+        ml = MotivationLetter.objects.for_application(user.pk, application).first()
 
         favorite_notes = (StaffNote.objects
                           .select_related("author")
@@ -116,8 +119,8 @@ class StaffScholarDossierView(TemplateView):
         from .forms import SendNotificationForm
         notif_form = SendNotificationForm()
 
-        application = selection_application_for(self.request, user)
         ctx.update({
+            "motivation_letter": ml,
             "selection_application": application,
             "selection_applications": user.selection_applications.filter(selection_id__isnull=False).select_related("selection"),
             'user_obj': user,

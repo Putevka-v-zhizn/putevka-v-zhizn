@@ -27,7 +27,6 @@ def build_staff_users_queryset(request):
         .select_related(
             "user_info",
             "telegram_account",
-            "motivation_letter",
             "scholar_video",
         )
         .prefetch_related(
@@ -43,8 +42,8 @@ def build_staff_users_queryset(request):
 
     qs = _filter_staff_profiles(qs, filters)
     qs = _search_staff_users(qs, filters["q"])
-    qs = _filter_staff_selection(qs, filters)
     qs = _annotate_staff_users(qs)
+    qs = _filter_staff_selection(qs, filters)
     qs = _filter_staff_test_deadline(qs, filters["test_deadline"])
     return _sort_staff_users(qs, filters["sort"])
 
@@ -168,12 +167,12 @@ def _filter_staff_selection(qs, filters):
 
     if letter_status:
         if letter_status == "no_letter":
-            qs = qs.filter(motivation_letter__isnull=True)
+            qs = qs.filter(letter_status__isnull=True)
         else:
-            qs = qs.filter(motivation_letter__status=letter_status)
+            qs = qs.filter(letter_status=letter_status)
 
     if favorite_letter == "1":
-        qs = qs.filter(motivation_letter__is_favorite=True)
+        qs = qs.filter(letter_is_favorite=True)
 
     if grades_selected:
         grade_q = Q()
@@ -196,13 +195,13 @@ def _filter_staff_selection(qs, filters):
 
 def _annotate_staff_users(qs):
     letter_status_sq = Subquery(
-        MotivationLetter.objects
+        MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID)
         .filter(user_id=OuterRef("pk"))
         .values("status")[:1]
     )
 
     letter_favorite_sq = Subquery(
-        MotivationLetter.objects
+        MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID)
         .filter(user_id=OuterRef("pk"))
         .values("is_favorite")[:1]
     )

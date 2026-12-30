@@ -18,6 +18,7 @@ from family_income.models import (
 from my_study.models import Course, CourseSelection, School
 from review_by_tutor.services.staff_users import build_staff_users_queryset
 from review_by_tutor.views import _staff_check
+from core.models import MotivationLetter
 from scholar_form.models import SelectionApplication, UserPersonalData
 
 
@@ -495,7 +496,7 @@ def export_users_xlsx(request):
         ui = getattr(user, "user_info", None)
         questionnaire = next(iter(user.season_questionnaires), ui)
         tg = getattr(user, "telegram_account", None)
-        ml = getattr(user, "motivation_letter", None)
+        ml = MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID).filter(user=user).first()
         video = getattr(user, "scholar_video", None)
 
         planned_exams = ""

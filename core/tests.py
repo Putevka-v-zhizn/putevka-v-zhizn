@@ -1754,6 +1754,84 @@ class StaffPageSmokeTests(IntegrationTestCase):
         response = self.client.get(reverse("staff_testing_template_payload"), {"template_id": ""})
         self.assertIn(response.status_code, {200, 400})
 
+    def test_resubmission_keeps_history_and_only_current_review_applies_during_pause(self):
+        from core.ai_tasks import claim_next_task, complete_task, enqueue_motivation_letter_review
+
+        letter = self.candidate.motivation_letters.get()
+        letter.versions.create(letter_text=letter.letter_text, submitted_at=letter.submitted_at)
+        # This job was queued before the version table existed.
+        old_task = claim_next_task("old-letter-worker")
+        detail_url = reverse("staff_letter_detail", args=[self.candidate.pk])
+        self.client.force_login(self.staff)
+        response = self.client.post(detail_url, {"action_revision": "1", "revision_comment": "Expand the letter."})
+        self.assertEqual(response.status_code, 302)
+        letter.selection_application.selection_step = UserInfo.SelectionStep.ML
+        letter.selection_application.save(update_fields=["selection_step"])
+
+        self.client.force_login(self.candidate)
+        submission_url = reverse("motivation_letter")
+        submission = {"submit": "1", "letter_text": "The revised motivation letter."}
+        with override_settings(MOTIVATION_LETTERS_PAUSED=True):
+            self.assertEqual(self.client.post(submission_url, submission).status_code, 503)
+        self.assertEqual(letter.versions.count(), 1)
+        self.assertEqual(self.client.post(submission_url, submission).status_code, 302)
+        letter.refresh_from_db()
+        current_task = claim_next_task("current-letter-worker")
+        self.assertEqual(current_task.source_object_id, letter.pk)
+        self.assertEqual(
+            list(letter.versions.order_by("pk").values_list("letter_text", flat=True)),
+            ["Motivation letter text", submission["letter_text"]],
+        )
+
+        with override_settings(MOTIVATION_LETTERS_PAUSED=True):
+            self.assertIsNone(enqueue_motivation_letter_review(letter))
+            self.assertIsNone(claim_next_task("paused-letter-worker"))
+            complete_task(old_task.pk, "old-letter-worker", {"review": {"total_score": 30}})
+            self.assertFalse(MotivationLetterRubricReview.objects.filter(letter=letter).exists())
+            complete_task(current_task.pk, "current-letter-worker", {
+                "review": {"current_preparation_score": "10", "char_count": 1600},
+            })
+            self.assertEqual(MotivationLetterRubricReview.objects.get(letter=letter).total_score, 10)
+
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("staff_letter_download", args=[self.candidate.pk]))
+        self.assertEqual(response.status_code, 200)
+        response.close()
+
+    def test_letter_writes_and_downloads_use_selected_application(self):
+        old_letter = self.candidate.motivation_letters.get()
+        old_selection = old_letter.selection_application.selection
+        selection = Selection.objects.create(
+            direction=old_selection.direction, academic_year="2027",
+            opens_at=old_selection.closes_at,
+            closes_at=old_selection.closes_at + timezone.timedelta(days=1),
+        )
+        application = SelectionApplication.objects.create(
+            user=self.candidate, selection=selection, selection_step=UserInfo.SelectionStep.ML,
+        )
+        self.client.force_login(self.candidate)
+        response = self.client.post(
+            reverse("motivation_letter"),
+            {"application_id": application.pk, "letter_text": "The next season's letter.", "submit": "1"},
+        )
+        self.assertEqual(response.status_code, 302)
+        letter = application.motivation_letter
+        self.assertNotEqual(letter.pk, old_letter.pk)
+        self.assertEqual(letter.versions.get().letter_text, "The next season's letter.")
+
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("staff_letter_detail", args=[self.candidate.pk]), {
+            "application_id": application.pk,
+        })
+        self.assertEqual(response.context["letter"].pk, letter.pk)
+        response = self.client.get(reverse("staff_letter_download", args=[self.candidate.pk]), {
+            "application_id": application.pk,
+        })
+        self.assertEqual(response.status_code, 200)
+        with ZipFile(BytesIO(b"".join(response.streaming_content))) as docx:
+            self.assertIn(b"The next season", docx.read("word/document.xml"))
+        response.close()
+
     def test_staff_letter_download_returns_docx(self):
         response = self.client.get(reverse("staff_letter_download", args=[self.candidate.id]))
 
@@ -1774,8 +1852,7 @@ class StaffPageSmokeTests(IntegrationTestCase):
                 {"action_toggle_favorite": "1"},
             )
         self.assertRedirects(response, reverse("staff_letter_detail", args=[self.candidate.id]))
-        self.candidate.motivation_letter.refresh_from_db()
-        self.assertTrue(self.candidate.motivation_letter.is_favorite)
+        self.assertTrue(self.candidate.motivation_letters.get().is_favorite)
 
         deadline = (timezone.now() + timezone.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M")
         with patch("review_by_tutor.views.notify_participant"):
@@ -1784,8 +1861,7 @@ class StaffPageSmokeTests(IntegrationTestCase):
                 {"action_deadline_save": "1", "deadline_at": deadline},
             )
         self.assertEqual(response.status_code, 302)
-        self.candidate.motivation_letter.refresh_from_db()
-        self.assertIsNotNone(self.candidate.motivation_letter.deadline_at)
+        self.assertIsNotNone(self.candidate.motivation_letters.get().deadline_at)
 
     def test_staff_letter_acceptance_does_not_notify_candidate(self):
         response = self.client.post(
@@ -1797,10 +1873,9 @@ class StaffPageSmokeTests(IntegrationTestCase):
         )
 
         self.assertRedirects(response, reverse("staff_letter_detail", args=[self.candidate.id]))
-        self.candidate.motivation_letter.refresh_from_db()
-        self.assertEqual(self.candidate.motivation_letter.status, MotivationLetter.Status.SUBMITTED)
-        self.assertEqual(self.candidate.motivation_letter.admin_score, 65)
-        self.assertEqual(self.candidate.motivation_letter.admin_rating, "Accepted by staff")
+        self.assertEqual(self.candidate.motivation_letters.get().status, MotivationLetter.Status.SUBMITTED)
+        self.assertEqual(self.candidate.motivation_letters.get().admin_score, 65)
+        self.assertEqual(self.candidate.motivation_letters.get().admin_rating, "Accepted by staff")
         self.assertFalse(UserNotification.objects.filter(recipient=self.candidate).exists())
         self.assertFalse(Notification.objects.exists())
 

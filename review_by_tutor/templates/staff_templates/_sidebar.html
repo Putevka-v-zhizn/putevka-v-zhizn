@@ -6,7 +6,7 @@
     <a class="list-group-item list-group-item-action d-flex align-items-center {% if active == 'testing' %} active{% endif %}"
        href="{% url 'staff_testing_list_for_user' user_obj.id %}">Тестирование</a>
     <a class="list-group-item list-group-item-action d-flex align-items-center {% if active == 'motivation_letter' %} active{% endif %}"
-       href="{% url 'staff_letter_detail' user_obj.id %}">Мотивационное письмо</a>
+       href="{% url 'staff_letter_detail' user_obj.id %}{% if selection_application %}?application_id={{ selection_application.pk }}{% endif %}">Мотивационное письмо</a>
     <a class="list-group-item list-group-item-action d-flex align-items-center {% if active == 'my_video_page' %} active{% endif %}"
        href="{% url 'staff_video_detail' user_obj.id %}">Видеовизитка</a>
     <a class="list-group-item list-group-item-action d-flex align-items-center {% if active == 'interview' %} active{% endif %}"

@@ -183,7 +183,40 @@ class RegistrationPersonalData(models.Model):
         self.email_code_expires_at = timezone.now() + timedelta(minutes=15)
         self.save()
 
+class MotivationLetterQuerySet(models.QuerySet):
+    def for_application(self, user_id, application):
+        from scholar_form.models import SelectionApplication
+
+        scope = models.Q(selection_application=application)
+        if application is not None and application.selection_id == SelectionApplication.SEASON_ID:
+            scope |= models.Q(selection_application__isnull=True)
+        return self.filter(scope, user_id=user_id).order_by(
+            models.F("selection_application_id").asc(nulls_last=True), "pk",
+        )
+
+    def get_for_update_or_create(self, user, application):
+        letter = self.for_application(user.pk, application).select_for_update().first()
+        if letter is None:
+            return self.select_for_update().get_or_create(user=user, selection_application=application)
+        if application is not None and letter.selection_application_id is None:
+            letter.selection_application = application
+            self.filter(pk=letter.pk).update(selection_application=application)
+        return letter, False
+
+    def for_selection(self, selection_id):
+        from scholar_form.models import SelectionApplication
+
+        scope = models.Q(selection_application__selection_id=selection_id)
+        if selection_id == SelectionApplication.SEASON_ID:
+            scope |= models.Q(selection_application__isnull=True)
+        return self.filter(scope).order_by(
+            models.F("selection_application_id").asc(nulls_last=True), "pk",
+        )
+
+
 class MotivationLetter(models.Model):
+    objects = MotivationLetterQuerySet.as_manager()
+
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Черновик'
         SUBMITTED = 'submitted', 'Отправлено'
@@ -198,11 +231,15 @@ class MotivationLetter(models.Model):
         db_index=True,
     )
 
-    user = models.OneToOneField(
+    user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
-        related_name='motivation_letter',
-        verbose_name="Стипендиат"
+        related_name="motivation_letters",
+        verbose_name="Стипендиат",
+    )
+    selection_application = models.OneToOneField(
+        "scholar_form.SelectionApplication", on_delete=models.CASCADE,
+        null=True, blank=True, related_name="motivation_letter",
     )
 
     letter_text = models.TextField(
@@ -266,6 +303,12 @@ class MotivationLetter(models.Model):
     class Meta:
         verbose_name = "Мотивационное письмо"
         verbose_name_plural = "Мотивационные письма"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(selection_application__isnull=True),
+                name="one_unbound_letter_per_user",
+            ),
+        ]
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['status', 'submitted_at']),
@@ -273,6 +316,8 @@ class MotivationLetter(models.Model):
         ]
 
     def clean(self):
+        if self.selection_application_id and self.selection_application.user_id != self.user_id:
+            raise ValidationError({"selection_application": "Select an application owned by this user."})
         if self.pk:
             original = MotivationLetter.objects.get(pk=self.pk)
 
@@ -297,6 +342,12 @@ class MotivationLetter(models.Model):
             raise ValidationError("Нельзя отправить пустое письмо.")
 
     def save(self, *args, **kwargs):
+        if self._state.adding and self.selection_application_id is None and self.user_id:
+            from scholar_form.models import SelectionApplication
+
+            self.selection_application = SelectionApplication.objects.filter(
+                user_id=self.user_id, selection_id=SelectionApplication.SEASON_ID,
+            ).first()
         if self.status == self.Status.SUBMITTED and self.submitted_at is None:
             self.submitted_at = timezone.now()
             self.is_done = True
@@ -348,6 +399,12 @@ class MotivationLetter(models.Model):
 
     def __str__(self):
         return f"Письмо от {self.user.username} - {self.created_at.strftime('%Y-%m-%d')}"
+
+
+class MotivationLetterVersion(models.Model):
+    letter = models.ForeignKey(MotivationLetter, on_delete=models.CASCADE, related_name="versions")
+    letter_text = models.TextField()
+    submitted_at = models.DateTimeField()
 
 
 class MotivationLetterRubricReview(models.Model):
