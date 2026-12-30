@@ -18,6 +18,12 @@ on:
         type: boolean
         default: false
 
+      migrate_motivation_letters:
+        description: "Back up PostgreSQL and verify the step 6 motivation-letter migration"
+        required: false
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -65,6 +71,7 @@ jobs:
           DEPLOY_SHA: ${{ github.sha }}
           VERIFY_SEASONAL_QUESTIONNAIRE: ${{ inputs.verify_seasonal_questionnaire }}
           MIGRATE_TEST_ASSIGNMENTS: ${{ inputs.migrate_test_assignments }}
+          MIGRATE_MOTIVATION_LETTERS: ${{ inputs.migrate_motivation_letters }}
         run: |
           set -euo pipefail
 
@@ -81,7 +88,7 @@ jobs:
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "DEPLOY_REF_B64='$deploy_ref_b64' DEPLOY_SHA_B64='$deploy_sha_b64' DEPLOY_PATH_B64='$deploy_path_b64' DEPLOY_HEALTHCHECK_HOST_B64='$deploy_healthcheck_host_b64' VERIFY_SEASONAL_QUESTIONNAIRE='$VERIFY_SEASONAL_QUESTIONNAIRE' MIGRATE_TEST_ASSIGNMENTS='$MIGRATE_TEST_ASSIGNMENTS' bash -s" <<'REMOTE'
+            "DEPLOY_REF_B64='$deploy_ref_b64' DEPLOY_SHA_B64='$deploy_sha_b64' DEPLOY_PATH_B64='$deploy_path_b64' DEPLOY_HEALTHCHECK_HOST_B64='$deploy_healthcheck_host_b64' VERIFY_SEASONAL_QUESTIONNAIRE='$VERIFY_SEASONAL_QUESTIONNAIRE' MIGRATE_TEST_ASSIGNMENTS='$MIGRATE_TEST_ASSIGNMENTS' MIGRATE_MOTIVATION_LETTERS='$MIGRATE_MOTIVATION_LETTERS' bash -s" <<'REMOTE'
           set -euo pipefail
 
           decode() {
@@ -131,7 +138,51 @@ jobs:
             compose exec -T db sh -c 'PGOPTIONS="-c lock_timeout=5s -c statement_timeout=60s" psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
           }
           git reset --hard "$deploy_sha"
-          if [ "$MIGRATE_TEST_ASSIGNMENTS" = true ]; then
+          if [ "$MIGRATE_MOTIVATION_LETTERS" = true ]; then
+            compose build web
+            umask 077
+            mkdir -p backups
+            backup=$(mktemp "backups/step6-${deploy_sha:0:12}-XXXXXX.dump")
+            compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$backup"
+            compose exec -T db pg_restore --list < "$backup" > /dev/null
+            echo "Saved and validated the pre-migration PostgreSQL archive on the production server: $backup"
+            letter_fingerprint() {
+              db_query <<'SQL' | sha256sum
+          COPY (SELECT to_jsonb(letter) - 'selection_application_id' FROM core_motivationletter letter ORDER BY id) TO STDOUT;
+          COPY (SELECT * FROM core_motivationletterrubricreview ORDER BY id) TO STDOUT;
+          COPY (SELECT * FROM core_aitask WHERE task_type = 'motivation_letter_review' ORDER BY id) TO STDOUT;
+          SQL
+            }
+            compose stop web
+            if ! before=$(letter_fingerprint); then
+              compose start web
+              exit 1
+            fi
+            if ! compose run --rm --no-deps -T --entrypoint python web -m production_entry web -- manage.py migrate --noinput; then
+              compose start web
+              exit 1
+            fi
+            after=$(letter_fingerprint)
+            test "$before" = "$after"
+            db_query <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM django_migrations
+              WHERE app = 'core' AND name = '0009_motivation_letters_by_application'
+            ) OR EXISTS (
+              SELECT 1 FROM core_motivationletter letter
+              JOIN scholar_form_selectionapplication application
+                ON application.user_id = letter.user_id AND application.selection_id = 1
+              WHERE letter.selection_application_id IS DISTINCT FROM application.id
+            ) THEN
+              RAISE EXCEPTION 'Motivation-letter migration or application binding verification failed';
+            END IF;
+          END $$;
+          SQL
+            echo "Preserved letter, rubric and background-task records"
+            compose up -d --wait --wait-timeout 60
+          elif [ "$MIGRATE_TEST_ASSIGNMENTS" = true ]; then
             missing=$(db_query <<'SQL'
           SELECT count(*) FROM review_by_tutor_testassignment AS assignment
           WHERE NOT EXISTS (
@@ -188,6 +239,9 @@ jobs:
             --header "Host: $deploy_healthcheck_host" --output /dev/null --write-out '%{http_code}' \
             "http://$address/metrics")"
           test "$metrics_status" = 200
+          if [ "$MIGRATE_MOTIVATION_LETTERS" = true ]; then
+            compose exec -T -e STEP6_SMOKE_HOST="$deploy_healthcheck_host" web               python manage.py shell --verbosity 0 < deploy/production/check_step6_letters.py
+          fi
           if [ "$VERIFY_SEASONAL_QUESTIONNAIRE" = true ]; then
             compose exec -T web python manage.py check_seasonal_questionnaire --host "$deploy_healthcheck_host"
           fi

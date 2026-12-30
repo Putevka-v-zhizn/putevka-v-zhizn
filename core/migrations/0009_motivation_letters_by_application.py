@@ -3,8 +3,7 @@
 from django.conf import settings
 from django.db import migrations, models
 import django.db.models.deletion
-
-
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.models import OuterRef, Subquery
 
 
@@ -25,6 +24,14 @@ def bind_existing_letters(apps, schema_editor):
             versions.bulk_create(batch)
             batch.clear()
     versions.bulk_create(batch)
+
+
+def prevent_loss_of_letter_history(apps, schema_editor):
+    database = schema_editor.connection.alias
+    versions = apps.get_model("core", "MotivationLetterVersion").objects.using(database)
+    letters = apps.get_model("core", "MotivationLetter").objects.using(database)
+    if versions.exists() or letters.filter(selection_application__isnull=False).exists():
+        raise IrreversibleError("Keep the step 6 schema to preserve letter history and application links.")
 
 
 class Migration(migrations.Migration):
@@ -55,7 +62,7 @@ class Migration(migrations.Migration):
                 ('letter', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='versions', to='core.motivationletter')),
             ],
         ),
-        migrations.RunPython(bind_existing_letters),
+        migrations.RunPython(bind_existing_letters, prevent_loss_of_letter_history),
         migrations.AddConstraint(
             model_name="motivationletter",
             constraint=models.UniqueConstraint(
