@@ -26,7 +26,7 @@ from review_by_tutor.services.interview_xlsx import (
     build_prefilled_interview_xlsx,
     import_interview_result_xlsx,
 )
-from scholar_form.models import ScholarVideo, UserInfo, UserPersonalData
+from scholar_form.models import ScholarVideo, Selection, SelectionApplication, SelectionDirection, UserInfo, UserPersonalData
 from scholar_form.forms import FamilyForm
 
 TEMP_MEDIA_ROOT = tempfile.mkdtemp()
@@ -474,13 +474,18 @@ class InterviewXlsxImportTests(TestCase):
         self.assertIsNone(result_ws["D12"].value)
         self.assertIsNone(result_ws["F255"].value)
 
+    def create_stage_application(self, user, step):
+        direction = SelectionDirection.objects.create(code="talents", name="Talents")
+        season = Selection.objects.create(
+            pk=SelectionApplication.SEASON_ID, direction=direction, academic_year="2026",
+            opens_at=timezone.now(), closes_at=timezone.now() + timezone.timedelta(days=1),
+        )
+        return SelectionApplication.objects.create(user=user, selection=season, selection_step=step)
+
     def test_interview_detail_can_advance_candidate_after_interview(self):
         staff = get_user_model().objects.create_user(username="advance-staff", is_staff=True)
         user = get_user_model().objects.create_user(username="advance-candidate")
-        user_info = UserInfo.objects.create(
-            user=user,
-            selection_step=UserInfo.SelectionStep.INTERVIEW_PREP,
-        )
+        application = self.create_stage_application(user, UserInfo.SelectionStep.INTERVIEW_PREP)
 
         self.client.force_login(staff)
         response = self.client.post(
@@ -489,8 +494,8 @@ class InterviewXlsxImportTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 302)
-        user_info.refresh_from_db()
-        self.assertEqual(user_info.selection_step, UserInfo.SelectionStep.AFTER_INTERVIEW)
+        application.refresh_from_db()
+        self.assertEqual(application.selection_step, UserInfo.SelectionStep.AFTER_INTERVIEW)
 
     def test_interview_detail_shows_after_interview_confirmations(self):
         staff = get_user_model().objects.create_user(username="confirmations-staff", is_staff=True)
@@ -513,6 +518,7 @@ class InterviewXlsxImportTests(TestCase):
 
     def test_after_interview_candidate_sees_waiting_message(self):
         user = get_user_model().objects.create_user(username="after-interview-candidate")
+        self.create_stage_application(user, UserInfo.SelectionStep.AFTER_INTERVIEW)
         UserInfo.objects.create(
             user=user,
             selection_step=UserInfo.SelectionStep.AFTER_INTERVIEW,
@@ -527,6 +533,7 @@ class InterviewXlsxImportTests(TestCase):
         self.assertContains(response, "Я сообщил(-а) родителям/ законным представителям")
     def test_after_interview_candidate_can_save_checkboxes(self):
         user = get_user_model().objects.create_user(username="after-interview-checkboxes")
+        self.create_stage_application(user, UserInfo.SelectionStep.AFTER_INTERVIEW)
         user_info = UserInfo.objects.create(
             user=user,
             selection_step=UserInfo.SelectionStep.AFTER_INTERVIEW,

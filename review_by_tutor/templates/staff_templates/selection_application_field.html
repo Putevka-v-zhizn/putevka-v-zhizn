@@ -1,0 +1,11 @@
+<div class="col-12">
+    <label class="form-label" for="selection-application">Заявка на отбор</label>
+    <select class="form-select" name="application_id" id="selection-application" required>
+        <option value="">Выбрать заявку</option>
+        {% for application in selection_applications %}
+            <option value="{{ application.pk }}" {% if application.pk == selection_application.pk %}selected{% endif %}>
+                {{ application.selection }} · {{ application.get_selection_step_display }}
+            </option>
+        {% endfor %}
+    </select>
+</div>

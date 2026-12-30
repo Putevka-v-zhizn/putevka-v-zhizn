@@ -65,6 +65,7 @@
                                         <form method="post" action="{% url 'test_assignment_complete' t.id %}"
                                               class="mt-3">
                                             {% csrf_token %}
+                                            <input type="hidden" name="application_id" value="{{ request.selection_application.pk }}">
                                             <button type="submit" class="btn btn-sm btn-outline-success">
                                                 Отметить выполненным
                                             </button>

@@ -14,7 +14,7 @@ from django.utils import timezone
 from core.models import MotivationLetter
 from family_income.models import FamilyIncomeCase, FamilyIncomeDocument
 from review_by_tutor.models import TestAssignment
-from scholar_form.models import ScholarVideo
+from scholar_form.models import ScholarVideo, SelectionApplication, UserInfo
 
 User = get_user_model()
 
@@ -34,6 +34,11 @@ def build_staff_users_queryset(request):
             "user_info__planned_exams",
             "test_assignments",
         )
+        .annotate(application_step=Subquery(
+            SelectionApplication.objects.filter(
+                user_id=OuterRef("pk"), selection_id=SelectionApplication.SEASON_ID,
+            ).values("selection_step")[:1]
+        ))
     )
 
     qs = _filter_staff_profiles(qs, filters)
@@ -159,7 +164,7 @@ def _filter_staff_selection(qs, filters):
         qs = qs.filter(course_selections__need_tutor=False)
 
     if step:
-        qs = qs.filter(user_info__selection_step=step)
+        qs = qs.filter(application_step=step)
 
     if letter_status:
         if letter_status == "no_letter":
@@ -283,12 +288,12 @@ def _annotate_staff_users(qs):
     )
 
     selection_step_order = Case(
-        When(user_info__selection_step="form", then=Value(1)),
-        When(user_info__selection_step="test", then=Value(2)),
-        When(user_info__selection_step="ml", then=Value(3)),
-        When(user_info__selection_step="video", then=Value(4)),
-        When(user_info__selection_step="interview_prep", then=Value(5)),
-        When(user_info__selection_step="after_interview", then=Value(6)),
+        When(application_step="form", then=Value(1)),
+        When(application_step="test", then=Value(2)),
+        When(application_step="ml", then=Value(3)),
+        When(application_step="video", then=Value(4)),
+        When(application_step="interview_prep", then=Value(5)),
+        When(application_step="after_interview", then=Value(6)),
         default=Value(99),
         output_field=IntegerField(),
     )
@@ -342,6 +347,10 @@ def _annotate_staff_users(qs):
     )
 
     return qs.annotate(
+        application_step_label=Case(*(
+            When(application_step=step, then=Value(label))
+            for step, label in UserInfo.SelectionStep.choices
+        ), output_field=CharField()),
         docs_total=Count(
             "documents",
             filter=Q(documents__is_deleted=False)

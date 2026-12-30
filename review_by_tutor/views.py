@@ -51,6 +51,9 @@ from review_by_tutor.utils.selection_stages import require_selection_step
 from scholar_form.models import (
     InterviewInstruction, ScholarVideo, Selection, SelectionApplication, StaffNote, UserInfo, UserPersonalData,
 )
+from scholar_form.services.selection_stages import (
+    SelectionStagesPaused, application_url, selection_application_for, transition_application,
+)
 from scholar_form.services.yandex_disk import (
     YandexDiskError,
     build_document_disk_path,
@@ -1317,6 +1320,7 @@ def staff_send_notification(request):
 
 def interview_detail(request, user_id: int):
     user_obj = get_object_or_404(User, pk=user_id)
+    application = selection_application_for(request, user_obj)
     send_notification_form = handle_send_notification(request, user_obj)
     interview, _ = Interview.objects.get_or_create(user=user_obj)
 
@@ -1444,6 +1448,8 @@ def interview_detail(request, user_id: int):
                             "user_obj": user_obj,
                             "form": form,
                             "interview": interview,
+        "selection_application": application,
+        "selection_applications": user_obj.selection_applications.filter(selection_id__isnull=False).select_related("selection"),
                             "template_obj": template_obj,
                             "active": "interview",
                             "result_form": result_form,
@@ -1499,20 +1505,20 @@ def interview_detail(request, user_id: int):
             return redirect("interview_detail", user_id=user_id)
 
         elif action == "advance_selection_step":
-            user_info = getattr(user_obj, "user_info", None)
-            if user_info is None:
-                messages.error(request, "У участника не найдена анкета, этап отбора не изменён.")
+            if application is None:
+                messages.error(request, "У участника нет заявки на отбор.")
                 return redirect("interview_detail", user_id=user_id)
 
-            current_step = user_info.selection_step
-            next_step = UserInfo.SelectionStep.AFTER_INTERVIEW
-            if current_step == next_step:
-                messages.info(request, "Участник уже находится на этапе «После собеседования».")
+            try:
+                event = transition_application(application, UserInfo.SelectionStep.AFTER_INTERVIEW, request.user)
+            except SelectionStagesPaused:
+                messages.error(request, "Переходы отбора приостановлены.")
             else:
-                user_info.selection_step = next_step
-                user_info.save(update_fields=["selection_step"])
-                messages.success(request, "Участник переведён на этап «После собеседования».")
-            return redirect("interview_detail", user_id=user_id)
+                if event:
+                    messages.success(request, "Участник переведён на этап «После собеседования».")
+                else:
+                    messages.info(request, "Участник уже находится на этапе «После собеседования».")
+            return redirect(application_url("interview_detail", application, user_id=user_id))
 
         elif action == "save_interview_result":
             result_form = InterviewResultForm(request.POST, instance=result_obj)
@@ -1534,6 +1540,8 @@ def interview_detail(request, user_id: int):
         "user_obj": user_obj,
         "form": form,
         "interview": interview,
+        "selection_application": application,
+        "selection_applications": user_obj.selection_applications.filter(selection_id__isnull=False).select_related("selection"),
         "template_obj": template_obj,
         "active": "interview",
         "result_form": result_form,
@@ -1661,9 +1669,11 @@ def download_uploaded_interview_template(request, user_id: int):
 @login_required
 @require_selection_step(UserInfo.SelectionStep.TEST)
 def testing_list_for_candidate(request):
-    items = (TestAssignment.objects
-             .filter(user=request.user)
-             .order_by("-assigned_at", "-id"))
+    application = request.selection_application
+    tests = Q(selection_application=application)
+    if application.selection_id == SelectionApplication.SEASON_ID:
+        tests |= Q(selection_application__isnull=True)
+    items = TestAssignment.objects.filter(tests, user=request.user).order_by("-assigned_at", "-id")
     return render(request, "testing.html", {"items": items, "user_obj": request.user, "active": "testing", "testing_instruction": TestingInstruction.get_current()})
 
 
@@ -1692,30 +1702,27 @@ def testing_create(request):
         form = TestAssignmentCreateForm(request.POST)
         if form.is_valid():
             obj = form.save(commit=False)
-
-
             if fixed_user:
                 obj.user = fixed_user
-
-                if fixed_user.user_info.selection_step == UserInfo.SelectionStep.FORM:
-                    fixed_user.user_info.selection_step = UserInfo.SelectionStep.TEST
-                    fixed_user.user_info.save()
-
-            obj.assigned_by = request.user
-            obj.save()
-
-            notify_participant(
-                user=obj.user,
-                subject="Назначен новый тест",
-                message=(
-                    f"Тебе назначен тест: «{obj.title}».\n"
-                    f"{'Дедлайн: ' + obj.due_at.strftime('%d.%m.%Y %H:%M') if obj.due_at else ''}\n"
-                    f"Ссылка: {BASE_URL + '/form/testing'}\n"
-                    f"{'Комментарий: ' + obj.instructions if obj.instructions else ''}"
-                ).strip(),
-                sender=request.user,
-            )
-            return redirect("staff_testing_list_for_user", user_id=obj.user_id)
+            application = selection_application_for(request, obj.user)
+            if application is None:
+                form.add_error(None, "У участника нет заявки на отбор.")
+            else:
+                obj.assigned_by = request.user
+                details = [f"Тебе назначен тест: «{obj.title}»."]
+                if obj.due_at:
+                    details.append(f"Дедлайн: {obj.due_at:%d.%m.%Y %H:%M}")
+                if obj.instructions:
+                    details.append(f"Комментарий: {obj.instructions}")
+                try:
+                    transition_application(
+                        application, UserInfo.SelectionStep.TEST, request.user,
+                        test=obj, notification_message="\n".join(details),
+                    )
+                except SelectionStagesPaused:
+                    form.add_error(None, "Переходы отбора приостановлены.")
+                else:
+                    return redirect("staff_testing_list_for_user", user_id=obj.user_id)
     else:
         if fixed_user:
             form = TestAssignmentCreateForm(initial={"user": fixed_user.id})
@@ -1726,6 +1733,11 @@ def testing_create(request):
         "form": form,
         "title": "Назначить тест",
         "fixed_user": fixed_user,
+        "selection_applications": (
+            fixed_user.selection_applications.filter(selection_id__isnull=False).select_related("selection")
+            if fixed_user else ()
+        ),
+        "selection_application": selection_application_for(request, fixed_user) if fixed_user else None,
     })
 
 
@@ -1831,10 +1843,10 @@ def interview_preparation_view(request):
     interview_instruction = InterviewInstruction.get_current()
     user_info = getattr(request.user, "user_info", None)
     is_after_interview = bool(
-        user_info and user_info.selection_step == UserInfo.SelectionStep.AFTER_INTERVIEW
+        request.selection_application.selection_step == UserInfo.SelectionStep.AFTER_INTERVIEW
     )
 
-    if request.method == "POST" and is_after_interview:
+    if request.method == "POST" and is_after_interview and user_info:
         user_info.after_interview_parents_notified = (
             user_info.after_interview_parents_notified
             or "after_interview_parents_notified" in request.POST
@@ -1848,6 +1860,8 @@ def interview_preparation_view(request):
             "after_interview_documents_ready",
         ])
         messages.success(request, "Информация сохранена.")
+        if request.GET.get("application_id"):
+            return redirect(application_url("preparation", request.selection_application))
         return redirect("preparation")
 
     return render(request, "interview_preparation.html", {

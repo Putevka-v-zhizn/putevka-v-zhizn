@@ -47,7 +47,7 @@ from my_study.models import (
 )
 from review_by_tutor.models import Interview, TestAssignment
 from review_by_tutor.services.staff_users import build_staff_users_queryset, get_staff_users_filters
-from scholar_form.models import ScholarVideo, UserInfo, VideoInstruction
+from scholar_form.models import ScholarVideo, Selection, SelectionApplication, SelectionDirection, UserInfo, VideoInstruction
 from scholar_form.views import (
     _clear_pending_upload,
     _form_error_payload,
@@ -115,6 +115,17 @@ class IntegrationTestCase(TestCase):
             selection_step=UserInfo.SelectionStep.ML,
             status="FINAL STAGE",
         )
+        direction, _ = SelectionDirection.objects.get_or_create(code="talents", defaults={"name": "Talents"})
+        season, _ = Selection.objects.get_or_create(
+            pk=SelectionApplication.SEASON_ID,
+            defaults={
+                "direction": direction,
+                "academic_year": "2026",
+                "opens_at": timezone.now() - timezone.timedelta(days=1),
+                "closes_at": timezone.now() + timezone.timedelta(days=1),
+            },
+        )
+        SelectionApplication.objects.create(user=user, selection=season, selection_step=UserInfo.SelectionStep.ML)
         RegistrationPersonalData.objects.create(
             user=user,
             email=username,
@@ -1478,8 +1489,7 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         self.assertEqual(_upload_suffix("abc-123-!"), "abc123")
 
     def test_candidate_video_pages_and_upload_endpoints_smoke(self):
-        self.user.user_info.selection_step = UserInfo.SelectionStep.VIDEO
-        self.user.user_info.save()
+        self.user.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
         VideoInstruction.objects.create(title="Video", text="Record", url="https://example.com")
 
         response = self.client.get(reverse("my_video_page"))
@@ -1505,8 +1515,7 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         self.assertEqual(response.json()["state"], "ready")
 
     def test_video_upload_finalize_success_and_missing_session(self):
-        self.user.user_info.selection_step = UserInfo.SelectionStep.VIDEO
-        self.user.user_info.save()
+        self.user.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
 
         response = self.client.post(reverse("my_video_upload_finalize"), {"upload_id": "missing"})
         self.assertEqual(response.status_code, 400)
@@ -1540,8 +1549,7 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         self.assertEqual(_get_upload_status_payload(self.user.id, "finalize-1")["state"], "done")
 
     def test_video_upload_finalize_rolls_back_when_remote_file_missing(self):
-        self.user.user_info.selection_step = UserInfo.SelectionStep.VIDEO
-        self.user.user_info.save()
+        self.user.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
         _store_pending_upload(
             self.user.id,
             "finalize-2",
@@ -1571,7 +1579,7 @@ class StaffPageSmokeTests(IntegrationTestCase):
             is_staff=True,
         )
         self.candidate = self.create_finished_candidate("pages-target@example.com")
-        self.candidate.user_info.selection_step = UserInfo.SelectionStep.VIDEO
+        self.candidate.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
         self.candidate.user_info.form_status = UserInfo.FormStatus.SUBMITTED
         self.candidate.user_info.save()
         MotivationLetter.objects.create(

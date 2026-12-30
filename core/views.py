@@ -24,6 +24,7 @@ from .forms import CustomUserCreationForm, RegistrationForm, VerifyEmailForm, Ph
     FeedbackForm
 from .models import TelegramAccount, RegistrationPersonalData, MotivationLetterInstruction
 from scholar_form.models import UserInfo
+from scholar_form.services.selection_stages import application_url
 from datetime import datetime, timedelta
 from .models import MotivationLetter
 from django.contrib import messages
@@ -473,6 +474,11 @@ def finish_registration(request):
 @login_required
 def motivation_letter(request):
     user = request.user
+    application = request.selection_application
+    return_url = (
+        application_url("motivation_letter", application)
+        if request.GET.get("application_id") else reverse("motivation_letter")
+    )
     instruction = MotivationLetterInstruction.get_current()
     letter = None
     is_new_letter = True
@@ -486,7 +492,7 @@ def motivation_letter(request):
     if request.method == 'POST':
         if letter and letter.status == MotivationLetter.Status.SUBMITTED:
             messages.warning(request, 'Письмо уже отправлено и не может быть отредактировано.')
-            return redirect('motivation_letter')
+            return redirect(return_url)
 
         form = MotivationLetterForm(request.POST, instance=letter)
 
@@ -509,7 +515,7 @@ def motivation_letter(request):
                     saved_letter.save()
                     messages.success(request, 'Письмо отправлено. Дальнейшее редактирование невозможно.')
                     logger.info('Мотивационное письмо отправлено пользователем %s', user.pk)
-                    return redirect('motivation_letter')
+                    return redirect(return_url)
                 except Exception as e:
                     form.add_error(None, e)
                     messages.error(request, 'Не удалось отправить письмо. Проверьте ошибки.')
@@ -518,12 +524,15 @@ def motivation_letter(request):
                 saved_letter.save()
                 messages.success(request, 'Черновик успешно сохранён!')
                 logger.info('Черновик мотивационного письма сохранён пользователем %s', user.pk)
-                return redirect('motivation_letter')
+                return redirect(return_url)
         else:
             messages.error(request, 'Пожалуйста, исправьте ошибки в форме.')
     else:
         form = MotivationLetterForm(instance=letter)
 
+    form.fields["letter_text"].widget.attrs["hx-post"] = application_url(
+        "motivation_letter_autosave", request.selection_application,
+    )
     return render(request, 'MotivationLetter/motivation_letter.html', {
         'form': form,
         'is_new_letter': is_new_letter,
@@ -535,6 +544,7 @@ def motivation_letter(request):
 
 
 @login_required
+@require_selection_step(UserInfo.SelectionStep.ML)
 @require_POST
 def motivation_letter_autosave(request):
     user = request.user
