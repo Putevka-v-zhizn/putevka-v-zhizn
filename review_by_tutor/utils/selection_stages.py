@@ -2,10 +2,11 @@ from functools import wraps
 
 from django.contrib import messages
 from django.contrib.auth.views import redirect_to_login
-from django.http import JsonResponse
+from django.db import transaction
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 
-from scholar_form.models import UserInfo
+from scholar_form.models import SelectionStageControl, UserInfo
 from scholar_form.services.selection_stages import selection_application_for
 
 
@@ -21,6 +22,19 @@ STEP_ORDER = [
 
 def step_index(step: str) -> int:
     return STEP_ORDER.index(step)
+
+
+def require_test_writes_enabled(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if request.method != "POST":
+            return view(request, *args, **kwargs)
+        with transaction.atomic():
+            if SelectionStageControl.lock().paused:
+                return HttpResponse("Запись тестов приостановлена.", status=503)
+            return view(request, *args, **kwargs)
+
+    return wrapped
 
 
 def require_selection_step(required_step):

@@ -1,8 +1,12 @@
+from importlib import import_module
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -77,6 +81,9 @@ class SelectionStageTests(TestCase):
         test = TestAssignment.objects.get(user=self.candidate)
         self.assertEqual(test.selection_application_id, self.second.pk)
         self.assertEqual(self.second.stage_events.count(), 1)
+        self.assertRedirects(response, application_url(
+            "staff_testing_list_for_user", self.second, user_id=self.candidate.pk,
+        ))
         notification = Notification.objects.get()
         action_path = application_url("candidate_testing_list", self.second)
         self.assertTrue(notification.message.endswith(action_path))
@@ -88,6 +95,51 @@ class SelectionStageTests(TestCase):
         self.assertEqual(
             self.client.post(reverse("test_assignment_complete", args=[test.pk])).status_code, 404,
         )
+
+    def test_test_writes_pause_and_preserve_existing_result(self):
+        transition_application(self.second, UserInfo.SelectionStep.TEST, self.staff)
+        assignment = TestAssignment.objects.create(
+            user=self.candidate, selection_application=self.second, title="Control test",
+        )
+        complete_url = application_url("test_assignment_complete", self.second, pk=assignment.pk)
+        result_url = reverse("staff_testing_fill_result", args=[assignment.pk])
+        call_command("selection_stage_transitions", "pause", stdout=StringIO())
+        self.client.force_login(self.candidate)
+        self.assertEqual(self.client.post(complete_url).status_code, 503)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.post(result_url).status_code, 503)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.status, TestAssignment.Status.ASSIGNED)
+
+        call_command("selection_stage_transitions", "resume", stdout=StringIO())
+        self.client.force_login(self.candidate)
+        self.assertEqual(self.client.post(complete_url).status_code, 302)
+        self.client.force_login(self.staff)
+        self.assertRedirects(
+            self.client.post(result_url, {"result_text": "Reviewed", "passed": "on"}),
+            application_url("staff_testing_list_for_user", self.second, user_id=self.candidate.pk),
+        )
+        self.client.force_login(self.candidate)
+        self.assertEqual(self.client.post(complete_url).status_code, 302)
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.result_filled_by, self.staff)
+        self.assertEqual(assignment.result_text, "Reviewed")
+
+    def test_binding_existing_assignments_preserves_identity_and_results(self):
+        bind = import_module(
+            "review_by_tutor.migrations.0005_bind_tests_to_first_selection",
+        ).bind_tests_to_first_selection
+        due_at = timezone.now()
+        for application in (None, self.second):
+            TestAssignment.objects.create(
+                user=self.candidate, selection_application=application,
+                title="Historical test", due_at=due_at, result_text="Existing result",
+            )
+        fields = ("pk", "due_at", "result_text")
+        before = list(TestAssignment.objects.order_by("pk").values_list(*fields))
+        bind(apps, SimpleNamespace(connection=connection))
+        self.assertEqual(list(TestAssignment.objects.order_by("pk").values_list(*fields)), before)
+        self.assertEqual(TestAssignment.objects.filter(selection_application=self.first).count(), 2)
 
     def test_pause_blocks_transitions_but_delivers_existing_notification(self):
         event = transition_application(self.second, UserInfo.SelectionStep.TEST, self.staff)

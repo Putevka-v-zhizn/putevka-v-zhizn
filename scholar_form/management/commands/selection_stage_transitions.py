@@ -5,7 +5,7 @@ from scholar_form.models import SelectionStageControl
 
 
 class Command(BaseCommand):
-    help = "Pause or resume selection stage transitions. Existing notifications continue to be delivered."
+    help = "Pause or resume selection stage transitions and test writes. Existing notifications still deliver."
 
     def add_arguments(self, parser):
         parser.add_argument("action", choices=("pause", "status", "resume"))
