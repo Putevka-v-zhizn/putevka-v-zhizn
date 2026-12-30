@@ -104,14 +104,18 @@ def create_ai_task(task_type: str, obj: models.Model, payload: dict[str, Any], s
     return task
 
 
-def enqueue_motivation_letter_review(letter: MotivationLetter) -> AiTask | None:
+def enqueue_motivation_letter_review(
+    letter: MotivationLetter, *, resubmission: bool = False,
+) -> AiTask | None:
+    if settings.MOTIVATION_LETTERS_PAUSED:
+        return None
     if letter.status != MotivationLetter.Status.SUBMITTED or not (letter.letter_text or "").strip():
         logger.debug("Skipped motivation letter AI enqueue letter_id=%s status=%s", letter.pk, letter.status)
         return None
-    if hasattr(letter, "rubric_review"):
+    if not resubmission and hasattr(letter, "rubric_review"):
         logger.info("Skipped motivation letter AI enqueue letter_id=%s reason=rubric_exists", letter.pk)
         return None
-    if letter.admin_score is not None or (letter.admin_rating or "").strip():
+    if not resubmission and (letter.admin_score is not None or (letter.admin_rating or "").strip()):
         logger.info(
             "Skipped motivation letter AI enqueue letter_id=%s reason=admin_review_exists admin_score_set=%s admin_rating_set=%s",
             letter.pk,
@@ -119,7 +123,19 @@ def enqueue_motivation_letter_review(letter: MotivationLetter) -> AiTask | None:
             bool((letter.admin_rating or "").strip()),
         )
         return None
+    submission = letter.versions.order_by("-pk").first()
     version = _version_from_value(letter.letter_text)
+    if submission is not None:
+        legacy_task = AiTask.objects.filter(
+            task_type=AiTask.Type.MOTIVATION_LETTER_REVIEW,
+            source_version=version,
+            created_at__gte=submission.submitted_at,
+            status__in=[AiTask.Status.PENDING, AiTask.Status.PROCESSING, AiTask.Status.RETRY],
+            **_source_kwargs(letter),
+        ).order_by("-created_at").first()
+        if legacy_task is not None:
+            return legacy_task
+        version = f"submission:{submission.pk}"
     return create_ai_task(
         AiTask.Type.MOTIVATION_LETTER_REVIEW,
         letter,
@@ -196,8 +212,11 @@ def claim_next_task(worker_id: str, lease_seconds: int = 600) -> AiTask | None:
     now = timezone.now()
     lease_until = now + timedelta(seconds=lease_seconds)
     with transaction.atomic():
+        tasks = AiTask.objects.select_for_update(skip_locked=True)
+        if settings.MOTIVATION_LETTERS_PAUSED:
+            tasks = tasks.exclude(task_type=AiTask.Type.MOTIVATION_LETTER_REVIEW)
         task = (
-            AiTask.objects.select_for_update(skip_locked=True)
+            tasks
             .filter(
                 models.Q(status__in=[AiTask.Status.PENDING, AiTask.Status.RETRY])
                 | models.Q(status=AiTask.Status.PROCESSING, locked_until__lt=now)
@@ -258,6 +277,12 @@ def complete_task(task_id, worker_id: str, result: dict[str, Any]) -> AiTask:
             return task
         if task.locked_by and task.locked_by != worker_id:
             raise ValueError("Task is locked by another worker")
+        if (
+            settings.MOTIVATION_LETTERS_PAUSED
+            and task.task_type == AiTask.Type.MOTIVATION_LETTER_REVIEW
+            and (task.status != AiTask.Status.PROCESSING or not task.locked_by)
+        ):
+            raise ValueError("Letter evaluation is paused")
         apply_task_result(task, result)
         task.status = AiTask.Status.DONE
         task.result = result
@@ -343,10 +368,26 @@ def mark_source_failed(task: AiTask, error: str) -> None:
 def apply_task_result(task: AiTask, result: dict[str, Any]) -> None:
     obj = get_source_object(task)
     if task.task_type == AiTask.Type.MOTIVATION_LETTER_REVIEW:
+        submission = obj.versions.order_by("-pk").first()
+        if task.source_version.startswith("submission:"):
+            matches = (
+                submission is not None
+                and task.source_version == f"submission:{submission.pk}"
+                and obj.letter_text == submission.letter_text
+            )
+        else:
+            matches = (
+                task.source_version == _version_from_value(obj.letter_text)
+                and (submission is None or submission.submitted_at <= task.created_at)
+            )
+        if not matches or obj.status == MotivationLetter.Status.DRAFT:
+            logger.info("Skipped outdated review task_id=%s letter_id=%s", task.pk, obj.pk)
+            return
         review_kwargs = result["review"]
         MotivationLetterRubricReview.objects.update_or_create(letter=obj, defaults=review_kwargs)
-        obj.is_done = True
-        obj.save(update_fields=["is_done", "updated_at"])
+        if obj.status == MotivationLetter.Status.SUBMITTED:
+            obj.is_done = True
+            obj.save(update_fields=["is_done", "updated_at"])
         logger.info("Applied AI motivation review task_id=%s letter_id=%s score=%s", task.pk, obj.pk, review_kwargs.get("total_score"))
     elif task.task_type == AiTask.Type.INTERVIEW_TRANSCRIPTION:
         obj.transcript = result.get("transcript", "")

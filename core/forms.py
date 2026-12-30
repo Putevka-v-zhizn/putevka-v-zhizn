@@ -109,7 +109,11 @@ class MotivationLetterForm(forms.ModelForm):
                 original_letter = MotivationLetter.objects.get(pk=self.instance.pk)
             except MotivationLetter.DoesNotExist:
                 raise forms.ValidationError("Ошибка: письмо не найдено.")
-            if original_letter.admin_rating and new_letter_text != original_letter.letter_text:
+            if (
+                original_letter.admin_rating
+                and original_letter.status != MotivationLetter.Status.REVISION
+                and new_letter_text != original_letter.letter_text
+            ):
                 raise forms.ValidationError(
                     "Невозможно изменить текст письма, так как администратор уже выставил оценку."
                 )

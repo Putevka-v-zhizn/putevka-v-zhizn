@@ -271,9 +271,9 @@
                                     {% if summary.ml_exists %}
                                         {% if summary.ml_needs_review %}
                                             Ждёт оценки
-                                        {% elif user_obj.motivation_letter.status == "revision" %}
+                                        {% elif motivation_letter.status == "revision" %}
                                             На дописывании
-                                        {% elif user_obj.motivation_letter.status == "draft" %}
+                                        {% elif motivation_letter.status == "draft" %}
                                             Черновик
                                         {% else %}
                                             Есть (оценено/принято)

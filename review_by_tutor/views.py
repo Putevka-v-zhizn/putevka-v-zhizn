@@ -337,31 +337,34 @@ def _build_letter_docx(letter: MotivationLetter) -> bytes:
     return payload.getvalue()
 
 
-def _get_downloadable_letter_or_404(user_id: int) -> MotivationLetter:
-    letter = get_object_or_404(
-        MotivationLetter.objects.select_related("user"),
-        user_id=user_id,
-    )
-    if not (letter.letter_text or "").strip():
-        raise Http404("Текст мотивационного письма не найден")
-    return letter
-
-
 @login_required
 @user_passes_test(_staff_check)
 @transaction.atomic
 def staff_letter_detail(request, user_id: int):
     user = get_object_or_404(User, pk=user_id)
-    send_notification_form = handle_send_notification(request, user)
-
-    letter = (
-        MotivationLetter.objects.select_related("user", "rubric_review")
-        .filter(user_id=user_id)
-        .first()
+    application = selection_application_for(request, user)
+    detail_url = (
+        application_url("staff_letter_detail", application, user_id=user_id)
+        if application and (request.GET.get("application_id") or request.POST.get("application_id"))
+        else reverse("staff_letter_detail", kwargs={"user_id": user_id})
     )
+    download_url = (
+        application_url("staff_letter_download", application, user_id=user_id)
+        if application else reverse("staff_letter_download", kwargs={"user_id": user_id})
+    )
+    if request.method == "POST" and settings.MOTIVATION_LETTERS_PAUSED:
+        non_evaluation_actions = {
+            "action_toggle_favorite", "action_deadline_save", "action_deadline_clear",
+        }
+        evaluation_actions = {"action_rubric_save", "action_revision"}
+        if evaluation_actions.intersection(request.POST) or (
+            not non_evaluation_actions.intersection(request.POST)
+            and request.POST.get("action") != "send_notification"
+        ):
+            return HttpResponse("Оценка писем временно приостановлена.", status=503)
 
-    if letter is None:
-        letter = MotivationLetter.objects.create(user_id=user_id)
+    letter, _ = MotivationLetter.objects.get_for_update_or_create(user, application)
+    send_notification_form = handle_send_notification(request, user)
 
     revision_form = LetterRevisionForm(request.POST or None)
     deadline_form = LetterDeadlineForm(request.POST or None)
@@ -375,12 +378,12 @@ def staff_letter_detail(request, user_id: int):
     if request.method == "POST" and request.POST.get("action") == "send_notification":
         handle_send_notification(request, user)
         logger.info("SADF")
-        return redirect("staff_letter_detail", user_id=user_id)
+        return redirect(detail_url)
 
     if request.method == "POST":
         if letter is None:
             messages.error(request, "У пользователя ещё нет мотивационного письма — сохранять нечего.")
-            return redirect("staff_letter_detail", user_id=user_id)
+            return redirect(detail_url)
 
         if "action_toggle_favorite" in request.POST:
             letter.is_favorite = not letter.is_favorite
@@ -389,18 +392,18 @@ def staff_letter_detail(request, user_id: int):
                 request,
                 "Письмо добавлено в избранное." if letter.is_favorite else "Письмо убрано из избранного."
             )
-            return redirect("staff_letter_detail", user_id=user_id)
+            return redirect(detail_url)
 
         if "action_rubric_save" in request.POST:
             if rubric_review is None:
                 messages.error(request, "Нет авторазбора по рубрике — редактировать нечего.")
-                return redirect("staff_letter_detail", user_id=user_id)
+                return redirect(detail_url)
 
             if rubric_form and rubric_form.is_valid():
                 saved = rubric_form.save(commit=False)
                 saved.save()
                 messages.success(request, "Рубрика сохранена.")
-                return redirect("staff_letter_detail", user_id=user_id)
+                return redirect(detail_url)
             else:
                 messages.error(request, "Исправьте ошибки в форме рубрики.")
 
@@ -426,7 +429,7 @@ def staff_letter_detail(request, user_id: int):
                 )
 
                 messages.success(request, "Письмо отправлено на дописывание.")
-                return redirect("staff_letter_detail", user_id=user_id)
+                return redirect(detail_url)
             else:
                 messages.error(request, "Укажите комментарий для доработки.")
 
@@ -445,7 +448,7 @@ def staff_letter_detail(request, user_id: int):
                 )
 
                 messages.success(request, "Дедлайн обновлён")
-                return redirect(request.path)
+                return redirect(detail_url)
             else:
                 messages.error(request, "Укажите корректный дедлайн.")
 
@@ -465,7 +468,7 @@ def staff_letter_detail(request, user_id: int):
                 letter.save(update_fields=["status", "updated_at"])
 
                 messages.success(request, "Оценка/фидбэк сохранены.")
-                return redirect("staff_letter_detail", user_id=user_id)
+                return redirect(detail_url)
             else:
                 messages.error(request, "Исправьте ошибки в форме.")
 
@@ -482,6 +485,9 @@ def staff_letter_detail(request, user_id: int):
     ctx = {
         "user_obj": user,
         "letter": letter,
+        "letter_download_url": download_url,
+        "selection_application": application,
+        "letter_versions": letter.versions.order_by("-pk"),
         "form": form,
         "revision_form": revision_form,
         "deadline_form": deadline_form,
@@ -501,7 +507,11 @@ def staff_letter_detail(request, user_id: int):
 @user_passes_test(_staff_check)
 @require_GET
 def staff_letter_download(request, user_id: int):
-    letter = _get_downloadable_letter_or_404(user_id)
+    user = get_object_or_404(User, pk=user_id)
+    application = selection_application_for(request, user)
+    letter = MotivationLetter.objects.for_application(user_id, application).select_related("user").first()
+    if letter is None or not letter.letter_text.strip():
+        raise Http404
     filename = f"motivation-letter_{_safe_letter_basename(letter.user)}_id{letter.user_id}.docx"
     return FileResponse(
         BytesIO(_build_letter_docx(letter)),
@@ -1147,10 +1157,8 @@ def staff_notes_by_user(request, user_id: int):
     except EmptyPage:
         notes = paginator.page(paginator.num_pages)
 
-    try:
-        letter = MotivationLetter.objects.select_related("user").get(user=user_obj)
-    except MotivationLetter.DoesNotExist:
-        letter = None
+    application = selection_application_for(request, user_obj)
+    letter = MotivationLetter.objects.for_application(user_obj.pk, application).first()
 
     documents = (Document.objects
                  .filter(user=user_obj, is_deleted=False)
@@ -1249,7 +1257,7 @@ def staff_letters_download_zip(request):
 
     letters = [
         letter for letter in
-        MotivationLetter.objects.select_related("user")
+        MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID).select_related("user")
         .filter(user_id__in=ids)
         .exclude(letter_text__isnull=True)
         .exclude(letter_text__exact="")

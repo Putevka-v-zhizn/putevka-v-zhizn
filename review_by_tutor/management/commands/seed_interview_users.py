@@ -11,7 +11,7 @@ from django.utils import timezone
 from core.models import MotivationLetter, MotivationLetterRubricReview
 from my_study.models import Course, CourseSelection, School, Subject, UniversityPriority
 from review_by_tutor.models import Interview, InterviewResult, TestAssignment
-from scholar_form.models import ScholarVideo, UserInfo
+from scholar_form.models import ScholarVideo, SelectionApplication, UserInfo
 
 
 class Command(BaseCommand):
@@ -190,7 +190,9 @@ class Command(BaseCommand):
             item.subjects.set([subjects["math"], subjects["russian"], subjects["informatics"]])
 
     def _ensure_letter(self, user, index):
-        letter, _ = MotivationLetter.objects.update_or_create(
+        letter, _ = MotivationLetter.objects.for_selection(
+            SelectionApplication.SEASON_ID,
+        ).update_or_create(
             user=user,
             defaults={
                 "letter_text": (

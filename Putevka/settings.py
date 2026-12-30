@@ -19,6 +19,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+MOTIVATION_LETTERS_PAUSED = os.getenv("MOTIVATION_LETTERS_PAUSED", "0") == "1"
+
 import config
 from structured_logging import STRUCTURED, production_config
 

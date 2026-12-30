@@ -19,7 +19,7 @@
                 </form>
             {% endif %}
             {% if letter and letter.letter_text %}
-                <a href="{% url 'staff_letter_download' user_obj.id %}" class="btn btn-outline-primary">
+                <a href="{{ letter_download_url }}" class="btn btn-outline-primary">
                     Скачать .docx
                 </a>
             {% endif %}
@@ -101,6 +101,12 @@
                         {% if letter and letter.letter_text %}
                             <pre class="mb-0"
                                  style="white-space: pre-wrap; word-wrap: break-word;">{{ letter.letter_text }}</pre>
+                            {% for version in letter_versions %}
+                                <details class="mt-2">
+                                    <summary>{{ version.submitted_at|date:"d.m.Y H:i:s" }}</summary>
+                                    <pre class="mt-2" style="white-space: pre-wrap">{{ version.letter_text }}</pre>
+                                </details>
+                            {% endfor %}
                         {% else %}
                             <em class="text-muted">Пусто</em>
                         {% endif %}

@@ -12,6 +12,7 @@ from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 
 from core.models import MotivationLetter
+from scholar_form.models import SelectionApplication
 from my_study.models import UniversityPriority
 from review_by_tutor.models import InterviewTemplate, TestAssignment
 from review_by_tutor.services.interview_values import UNSUPPORTED_FIELD, normalize_numeric_or_boolean
@@ -170,7 +171,7 @@ def _add_value_aliases(values: dict[str, str], aliases: dict[str, str]) -> dict[
 
 def _build_application_values(user, interview, result=None) -> dict[str, str]:
     info = UserInfo.objects.filter(user=user).first()
-    letter = MotivationLetter.objects.filter(user=user).first()
+    letter = MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID).filter(user=user).first()
     rubric = getattr(letter, "rubric_review", None) if letter else None
     video = ScholarVideo.objects.filter(user=user).first()
     test = _latest_completed_test(user)

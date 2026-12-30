@@ -132,6 +132,8 @@ def build_motivation_rating_message(letter, user_url: str) -> str:
 
 @receiver(post_save, sender=MotivationLetter)
 def enqueue_motivation_letter_ai_task(sender, instance, **kwargs):
+    if getattr(instance, "_recording_submission", False):
+        return
     try:
         enqueue_motivation_letter_review(instance)
     except Exception as e:
