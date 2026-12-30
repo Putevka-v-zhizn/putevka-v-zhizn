@@ -273,8 +273,7 @@ jobs:
               if os.environ['ACCOUNTS_JSON'] == 'step6-letter-smoke':
                   remote = directory + ' && docker compose --env-file .env -f docker-compose.qa.yml exec -T web python manage.py shell --verbosity 0'
                   script = pathlib.Path('deploy/qa/check_step6_letters.py').read_text(encoding='utf-8')
-                  wrapped = 'exec(compile(' + repr(script) + ', "qa_step6_letters", "exec"))
-'
+                  wrapped = 'exec(compile(' + repr(script) + ', "qa_step6_letters", "exec"))\n'
                   result = subprocess.run(connection + [remote], input=wrapped, text=True, check=True, stdout=subprocess.PIPE)
                   lines = [line.lstrip('> ').strip() for line in result.stdout.splitlines()]
                   for line in lines:
