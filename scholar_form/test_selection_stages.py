@@ -3,13 +3,12 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.core.management.base import CommandError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from core.models import Notification, TelegramMessageTask, UserNotification
-from core.telegram_tasks import claim_next_telegram_message, complete_telegram_message, enqueue_user_message
+from core.models import Notification, TelegramAccount, TelegramMessageTask, UserNotification
+from core.telegram_tasks import claim_next_telegram_message, complete_telegram_message
 from review_by_tutor.models import TestAssignment
 from scholar_form.models import Selection, SelectionApplication, SelectionDirection, UserInfo
 from scholar_form.services.selection_stages import application_url, transition_application
@@ -86,17 +85,11 @@ class SelectionStageTests(TestCase):
             self.client.post(reverse("test_assignment_complete", args=[test.pk])).status_code, 404,
         )
 
-    def test_pause_cancels_pending_delivery_and_preserves_history(self):
+    def test_pause_blocks_transitions_but_delivers_existing_notification(self):
         event = transition_application(self.second, UserInfo.SelectionStep.TEST, self.staff)
         delivery = UserNotification.objects.get(notification__selection_event=event)
-        task = enqueue_user_message(1, "Selection", selection_notification=delivery)
-        generic = enqueue_user_message(1, "Regular")
-        call_command("selection_stage_delivery", "pause", stdout=StringIO())
-        task.refresh_from_db()
-        delivery.refresh_from_db()
-        self.assertEqual(task.status, TelegramMessageTask.Status.CANCELLED)
-        self.assertIsNotNone(delivery.cancelled_at)
-        self.assertEqual(claim_next_telegram_message("test", 60).pk, generic.pk)
+        TelegramAccount.objects.create(user=self.candidate, telegram_id="123456")
+        call_command("selection_stage_transitions", "pause", stdout=StringIO())
 
         self.client.force_login(self.staff)
         self.client.post(reverse("staff_scholar_action", args=[self.candidate.pk]), {
@@ -105,24 +98,26 @@ class SelectionStageTests(TestCase):
         })
         self.assertEqual(self.second.stage_events.get(), event)
 
-        call_command("selection_stage_delivery", "resume", stdout=StringIO())
-        self.assertIsNone(claim_next_telegram_message("test", 60))
-        with patch("Shadows.notification_worker.send_email_to_user") as email:
-            from Shadows.notification_worker import process_batch
+        from Shadows.notification_worker import process_batch
 
+        with patch("core.services.email_service.send_email_message") as email:
+            email.side_effect = [OSError("Temporary SMTP error"), None]
             self.assertEqual(process_batch(), 0)
-            email.assert_not_called()
+            delivery.refresh_from_db()
+            self.assertIsNotNone(delivery.tg_sent_at)
+            self.assertIsNone(delivery.email_sent_at)
+
+            task = claim_next_telegram_message("test", 60)
+            self.assertEqual(task.chat_id, "123456")
+            complete_telegram_message(task.pk, "test")
+            self.assertEqual(process_batch(), 1)
+            delivery.refresh_from_db()
+            self.assertIsNotNone(delivery.email_sent_at)
+
+            call_command("selection_stage_transitions", "resume", stdout=StringIO())
+            self.assertEqual(process_batch(), 0)
+            self.assertEqual(email.call_count, 2)
+
+        self.assertEqual(TelegramMessageTask.objects.count(), 1)
         self.second.refresh_from_db()
         self.assertEqual(self.second.selection_step, UserInfo.SelectionStep.TEST)
-
-    def test_resume_waits_for_in_flight_telegram_delivery(self):
-        event = transition_application(self.second, UserInfo.SelectionStep.TEST, self.staff)
-        delivery = UserNotification.objects.get(notification__selection_event=event)
-        task = enqueue_user_message(1, "Selection", selection_notification=delivery)
-        self.assertEqual(claim_next_telegram_message("test", 60).pk, task.pk)
-        call_command("selection_stage_delivery", "pause", stdout=StringIO())
-        with self.assertRaises(CommandError):
-            call_command("selection_stage_delivery", "resume", stdout=StringIO())
-        complete_telegram_message(task.pk, "test")
-        call_command("selection_stage_delivery", "resume", stdout=StringIO())
-        self.assertIsNone(claim_next_telegram_message("test", 60))

@@ -701,9 +701,6 @@ class AiTask(models.Model):
 
 
 class TelegramMessageTask(models.Model):
-    selection_notification = models.OneToOneField(
-        "UserNotification", null=True, blank=True, on_delete=models.SET_NULL,
-    )
     class BotKind(models.TextChoices):
         USERS = "users", "Users bot"
         ADMIN = "admin", "Admin bot"
@@ -828,7 +825,6 @@ class UserNotification(models.Model):
 
     tg_sent_at = models.DateTimeField(null=True, blank=True)
     email_sent_at = models.DateTimeField(null=True, blank=True)
-    cancelled_at = models.DateTimeField(null=True, blank=True)
 
     send_attempts = models.PositiveIntegerField(default=0)
     last_error = models.TextField(blank=True, default="")

@@ -27,14 +27,4 @@ class Migration(migrations.Migration):
             name='selection_event',
             field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to='scholar_form.selectionstageevent'),
         ),
-        migrations.AddField(
-            model_name='telegrammessagetask',
-            name='selection_notification',
-            field=models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, to='core.usernotification'),
-        ),
-        migrations.AddField(
-            model_name='usernotification',
-            name='cancelled_at',
-            field=models.DateTimeField(blank=True, null=True),
-        ),
     ]

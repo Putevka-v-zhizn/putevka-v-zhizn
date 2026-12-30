@@ -22,7 +22,6 @@ from core.bot import send_tg_notification_to_user
 from core.services.email_service import send_email_to_user
 
 from core.models import UserNotification
-from scholar_form.models import SelectionStageControl
 
 from django.db import models
 
@@ -35,24 +34,19 @@ BASE_URL = config.BASE_URL
 
 
 def process_batch():
-    queued = UserNotification.objects.filter(cancelled_at__isnull=True).filter(
+    queued = UserNotification.objects.filter(
         Q(tg_sent_at__isnull=True) | Q(email_sent_at__isnull=True)
     )
-    if SelectionStageControl.objects.filter(pk=1, paused=True).exists():
-        queued = queued.filter(notification__selection_application__isnull=True)
-
-    batch = list(queued.order_by("id").values_list("id", "notification__selection_application_id")[:BATCH_SIZE])
-    return sum(process_notification(item_id, application_id) for item_id, application_id in batch)
+    batch = list(queued.order_by("send_attempts", "id").values_list("id", flat=True)[:BATCH_SIZE])
+    return sum(process_notification(item_id) for item_id in batch)
 
 
 @transaction.atomic
-def process_notification(item_id, application_id):
-    if application_id and SelectionStageControl.lock().paused:
-        return 0
+def process_notification(item_id):
     item = (
         UserNotification.objects.select_for_update(skip_locked=True, of=("self",))
         .select_related("notification", "recipient", "notification__sender")
-        .filter(pk=item_id, cancelled_at__isnull=True)
+        .filter(pk=item_id)
         .first()
     )
     if item is None or (item.tg_sent_at and item.email_sent_at):
@@ -63,8 +57,8 @@ def process_notification(item_id, application_id):
     user = item.recipient
     url = f"{BASE_URL.rstrip('/')}{notif.action_path}" if notif.action_path else BASE_URL
     button = "Открыть этап заявки" if notif.action_path else "🌐 Открыть сайт"
-    telegram_options = {"selection_notification": item} if application_id else {}
-    telegram_message = escape(notif.message) if application_id else notif.message
+    delivery_options = {"raise_on_error": True} if notif.selection_application_id else {}
+    telegram_message = escape(notif.message) if notif.selection_application_id else notif.message
 
     msg = (
         "📬 <b>Новое уведомление!</b>\n\n"
@@ -84,7 +78,7 @@ def process_notification(item_id, application_id):
                 msg,
                 url=url,
                 button_text=button,
-                **telegram_options,
+                **delivery_options,
             )
             updated = UserNotification.objects.filter(pk=item.pk, tg_sent_at__isnull=True).update(
                 tg_sent_at=now,
@@ -112,6 +106,7 @@ def process_notification(item_id, application_id):
                     f"<a href='{escape(url)}'>{button}</a>"
                 ),
                 reply_to=[notif.contact_email],
+                **delivery_options,
             )
             updated = UserNotification.objects.filter(pk=item.pk, email_sent_at__isnull=True).update(
                 email_sent_at=now,

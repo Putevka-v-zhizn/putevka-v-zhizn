@@ -7,7 +7,6 @@ from django.db.models import Q
 from django.utils import timezone
 
 from core.models import TelegramMessageTask
-from scholar_form.models import SelectionStageControl
 
 
 logger = logging.getLogger(__name__)
@@ -41,7 +40,6 @@ def enqueue_telegram_message(
     reply_markup: dict[str, Any] | None = None,
     parse_mode: str = "HTML",
     disable_web_page_preview: bool = True,
-    selection_notification=None,
 ) -> TelegramMessageTask:
     task = TelegramMessageTask.objects.create(
         bot_kind=bot_kind,
@@ -50,7 +48,6 @@ def enqueue_telegram_message(
         reply_markup=reply_markup,
         parse_mode=parse_mode,
         disable_web_page_preview=disable_web_page_preview,
-        selection_notification=selection_notification,
     )
     logger.info("Queued Telegram message task_id=%s bot=%s chat_id=%s", task.pk, bot_kind, chat_id)
     return task
@@ -63,7 +60,6 @@ def enqueue_user_message(
     reply_markup: dict[str, Any] | None = None,
     parse_mode: str = "HTML",
     disable_web_page_preview: bool = True,
-    selection_notification=None,
 ) -> TelegramMessageTask:
     return enqueue_telegram_message(
         bot_kind=TelegramMessageTask.BotKind.USERS,
@@ -72,7 +68,6 @@ def enqueue_user_message(
         reply_markup=reply_markup,
         parse_mode=parse_mode,
         disable_web_page_preview=disable_web_page_preview,
-        selection_notification=selection_notification,
     )
 
 
@@ -97,12 +92,8 @@ def claim_next_telegram_message(worker_id: str, lease_seconds: int) -> TelegramM
     locked_until = now + timedelta(seconds=lease_seconds)
 
     with transaction.atomic():
-        control = SelectionStageControl.lock()
-        queued = TelegramMessageTask.objects.all()
-        if control.paused:
-            queued = queued.filter(selection_notification__isnull=True)
         task = (
-            queued.select_for_update(skip_locked=True)
+            TelegramMessageTask.objects.select_for_update(skip_locked=True)
             .filter(
                 Q(status=TelegramMessageTask.Status.PENDING)
                 | Q(status=TelegramMessageTask.Status.RETRY, locked_until__lte=now)
@@ -137,12 +128,8 @@ def serialize_telegram_message(task: TelegramMessageTask) -> dict[str, Any]:
     }
 
 
-@transaction.atomic
 def complete_telegram_message(task_id: str, worker_id: str) -> TelegramMessageTask:
-    SelectionStageControl.lock()
-    task = TelegramMessageTask.objects.select_for_update().get(pk=task_id)
-    if task.status == TelegramMessageTask.Status.CANCELLED:
-        return task
+    task = TelegramMessageTask.objects.get(pk=task_id)
     if task.locked_by and task.locked_by != worker_id:
         raise ValueError("Telegram message task is locked by another worker")
     task.status = TelegramMessageTask.Status.SENT
@@ -156,11 +143,10 @@ def complete_telegram_message(task_id: str, worker_id: str) -> TelegramMessageTa
 
 @transaction.atomic
 def fail_telegram_message(task_id: str, worker_id: str, error: str, retryable: bool = True) -> TelegramMessageTask:
-    SelectionStageControl.lock()
     task = TelegramMessageTask.objects.select_for_update().get(pk=task_id)
     if task.locked_by and task.locked_by != worker_id:
         raise ValueError("Telegram message task is locked by another worker")
-    if task.status in (TelegramMessageTask.Status.FAILED, TelegramMessageTask.Status.CANCELLED):
+    if task.status == TelegramMessageTask.Status.FAILED:
         return task
     task.error = error[:4000]
     task.locked_by = ""

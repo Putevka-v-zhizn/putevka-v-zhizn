@@ -82,6 +82,8 @@ def send_email_to_user(
     text: str,
     html: str | None = None,
     reply_to: list[str] | None = None,
+    *,
+    raise_on_error: bool = False,
 ) -> None:
     email = user.username
     if not email:
@@ -91,4 +93,6 @@ def send_email_to_user(
         send_email_message(subject=subject, to=[email], text=text, html=html, reply_to=reply_to)
         logger.info("Сообщение отправлено пользователю на почту %s", email)
     except Exception as e:
+        if raise_on_error:
+            raise
         logger.warning("Ошибка при отправке email пользователю %s: %s", user, e)
