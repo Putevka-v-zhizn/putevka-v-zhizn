@@ -17,4 +17,5 @@ def bind_tests_to_first_selection(apps, schema_editor):
 class Migration(migrations.Migration):
     dependencies = [("review_by_tutor", "0004_selection_application_stages")]
 
-    operations = [migrations.RunPython(bind_tests_to_first_selection)]
+    # Keep application links on rollback. Reconcile post-release writes before restoring old links.
+    operations = [migrations.RunPython(bind_tests_to_first_selection, migrations.RunPython.noop)]
