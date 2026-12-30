@@ -590,8 +590,8 @@
 
                                 <!-- Итог -->
                                 <td>
-                                    {% if u.user_info and u.user_info.selection_step %}
-                                        <span class="badge text-bg-light text-dark">{{ u.user_info.get_selection_step_display }}</span>
+                                    {% if u.application_step_label %}
+                                        <span class="badge text-bg-light text-dark">{{ u.application_step_label }}</span>
                                     {% else %}
                                         <span class="badge text-bg-secondary">—</span>
                                     {% endif %}

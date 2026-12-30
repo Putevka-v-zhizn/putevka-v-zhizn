@@ -66,6 +66,9 @@ class TestingInstruction(models.Model):
         return obj
 
 class TestAssignment(models.Model):
+    selection_application = models.ForeignKey(
+        "scholar_form.SelectionApplication", null=True, blank=True, on_delete=models.CASCADE,
+    )
     class Status(models.TextChoices):
         ASSIGNED = "assigned", "Назначено"
         IN_PROGRESS = "in_progress", "В процессе"

@@ -8,9 +8,9 @@ import config
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
+from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
@@ -19,7 +19,8 @@ from core.models import TelegramAccount
 from review_by_tutor.models import TestAssignment
 from review_by_tutor.utils.selection_stages import require_selection_step
 from scholar_form.forms import ScholarVideoForm, UserPersonalDataForm, UserProfileForm
-from scholar_form.models import ScholarVideo, UserInfo, UserPersonalData, VideoInstruction
+from scholar_form.models import ScholarVideo, SelectionApplication, UserInfo, UserPersonalData, VideoInstruction
+from scholar_form.services.selection_stages import application_url
 from scholar_form.services.yandex_disk import (
     YandexDiskError,
     build_schedule_disk_path,
@@ -906,6 +907,7 @@ def my_video_page(request):
 
 @login_required
 @ensure_registration_gate("protected")
+@require_selection_step(UserInfo.SelectionStep.VIDEO)
 @require_GET
 def my_video_upload_status(request):
     upload_id = (request.GET.get("upload_id", "") or "").strip()[:128]
@@ -928,17 +930,22 @@ def my_video_upload_status(request):
 
 
 @login_required
+@require_selection_step(UserInfo.SelectionStep.TEST)
 def test_assignment_complete(request, pk):
-    assignment = get_object_or_404(TestAssignment, pk=pk, user=request.user)
+    application = request.selection_application
+    assignments = TestAssignment.objects.filter(user=request.user)
+    if application.selection_id == SelectionApplication.SEASON_ID:
+        assignments = assignments.filter(Q(selection_application=application) | Q(selection_application__isnull=True))
+    else:
+        assignments = assignments.filter(selection_application=application)
+    assignment = get_object_or_404(assignments, pk=pk)
 
     if request.method == "POST":
         assignment.mark_completed()
         assignment.result_filled_by = None
         assignment.result_filled_at = None
         assignment.save()
-        return redirect(reverse("candidate_testing_list"))
-
-    return redirect(reverse("candidate_testing_list"))
+    return redirect(application_url("candidate_testing_list", application))
 
 
 @login_required

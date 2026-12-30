@@ -271,9 +271,10 @@
             const progressBar = document.getElementById('progress-bar');
             const progressStatus = document.getElementById('progress-status');
             const submitButton = document.getElementById('submit-button');
-            const uploadInitUrl = `${window.location.pathname.replace(/\/$/, '')}/upload-init/`;
-            const uploadFinalizeUrl = `${window.location.pathname.replace(/\/$/, '')}/upload-finalize/`;
-            const uploadStatusUrl = `${window.location.pathname.replace(/\/$/, '')}/upload-status/`;
+            const applicationId = "{{ request.selection_application.pk }}";
+            const uploadInitUrl = "{% url 'my_video_upload_init' %}?application_id=" + applicationId;
+            const uploadFinalizeUrl = "{% url 'my_video_upload_finalize' %}?application_id=" + applicationId;
+            const uploadStatusUrl = "{% url 'my_video_upload_status' %}?application_id=" + applicationId;
 
             let pollTimer = null;
 
@@ -361,7 +362,7 @@
 
                 pollTimer = window.setInterval(async () => {
                     try {
-                        const response = await fetch(`${uploadStatusUrl}?upload_id=${encodeURIComponent(uploadId)}`, {
+                        const response = await fetch(`${uploadStatusUrl}&upload_id=${encodeURIComponent(uploadId)}`, {
                             headers: {'X-Requested-With': 'XMLHttpRequest'},
                             credentials: 'same-origin',
                         });

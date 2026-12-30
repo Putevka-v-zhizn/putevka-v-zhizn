@@ -209,6 +209,7 @@ def send_tg_notification_to_user(
     url: str | None = None,
     button_text: str = "Открыть",
     disable_preview: bool = True,
+    selection_notification=None,
 ):
     # Backward compatibility for old call sites that passed (message, user).
     if isinstance(user, str) and message is not None and not isinstance(message, str):
@@ -228,6 +229,7 @@ def send_tg_notification_to_user(
             message,
             reply_markup=markup,
             disable_web_page_preview=disable_preview,
+            selection_notification=selection_notification,
         )
         logger.info("TG: queued message to user %s", tg_id)
         return True

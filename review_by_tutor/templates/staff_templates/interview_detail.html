@@ -9,13 +9,14 @@
         <div class="d-flex align-items-center gap-2 mb-3">
             <h4 class="mb-0">Собеседование: {{ user_obj.get_full_name|default:user_obj.username }}</h4>
             <span class="badge text-bg-secondary">ID {{ user_obj.id }}</span>
-            {% if user_obj.user_info %}
-                <span class="badge text-bg-light text-dark">{{ user_obj.user_info.get_selection_step_display }}</span>
+            {% if selection_application %}
+                <span class="badge text-bg-light text-dark">{{ selection_application.get_selection_step_display }}</span>
             {% endif %}
             <form method="post" class="ms-auto">
                 {% csrf_token %}
                 <input type="hidden" name="op" value="advance_selection_step">
-                <button type="submit" class="btn btn-sm btn-primary">Перевести на следующий этап</button>
+                {% include "staff_templates/selection_application_field.html" %}
+                <button type="submit" class="btn btn-sm btn-primary" {% if not selection_applications %}disabled{% endif %}>Перевести на следующий этап</button>
             </form>
             <a href="{% url 'download_prefilled_interview_template' user_obj.id %}"
                class="btn btn-sm btn-outline-success">

@@ -384,6 +384,11 @@ class UserInfo(models.Model):
 class SelectionApplication(models.Model):
     SEASON_ID = 1
 
+    selection_step = models.CharField(
+        max_length=32, choices=UserInfo.SelectionStep.choices,
+        default=UserInfo.SelectionStep.FORM, db_index=True,
+    )
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="selection_applications")
     selection = models.ForeignKey(
         Selection, null=True, on_delete=models.PROTECT, related_name="applications",
@@ -819,6 +824,25 @@ class VideoInstruction(models.Model):
     def get_current(cls):
         obj = cls.objects.filter(is_active=True).order_by("-updated_at").first()
         return obj
+
+
+class SelectionStageControl(models.Model):
+    paused = models.BooleanField(default=False)
+
+    @classmethod
+    def lock(cls):
+        control, _ = cls.objects.select_for_update().get_or_create(pk=1)
+        return control
+
+
+class SelectionStageEvent(models.Model):
+    application = models.ForeignKey(
+        SelectionApplication, on_delete=models.CASCADE, related_name="stage_events",
+    )
+    actor = models.ForeignKey(User, null=True, on_delete=models.SET_NULL)
+    previous_step = models.CharField(max_length=32, choices=UserInfo.SelectionStep.choices)
+    new_step = models.CharField(max_length=32, choices=UserInfo.SelectionStep.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class InterviewInstruction(models.Model):

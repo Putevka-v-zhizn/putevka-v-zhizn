@@ -4,12 +4,12 @@ from core.models import MotivationLetter
 from documents.models import Document
 from my_study.models import Subject
 from review_by_tutor.models import Interview, TestAssignment, InterviewResult
-from scholar_form.models import UserInfo, UserPersonalData, ScholarVideo
+from scholar_form.models import SelectionApplication, UserInfo, UserPersonalData, ScholarVideo
 
 
 class SelectionStepUpdateForm(forms.ModelForm):
     class Meta:
-        model = UserInfo
+        model = SelectionApplication
         fields = ["selection_step"]
         widgets = {
             "selection_step": forms.Select(attrs={"class": "form-select"}),

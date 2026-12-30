@@ -28,6 +28,9 @@
                     </h5>
                 </div>
                 <p class="mb-2">{{ user_notification.notification.message }}</p>
+                {% if user_notification.notification.action_path %}
+                    <a href="{{ user_notification.notification.action_path }}">Открыть этап заявки</a>
+                {% endif %}
                 <div class="small text-muted border-top pt-2 mb-2">
                     Вопросы? Напишите:
                     <a href="mailto:{{ user_notification.notification.contact_email }}">{{ user_notification.notification.contact_email }}</a>

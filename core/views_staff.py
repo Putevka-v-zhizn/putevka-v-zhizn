@@ -9,11 +9,14 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views.generic import TemplateView
 
-from config import BASE_URL
 from core.models import UserNotification, Notification
 from documents.models import Document
 from review_by_tutor.forms import StatusChangeForm, ProfileChangeForm, SelectionStepUpdateForm
 from scholar_form.models import UserInfo, StaffNote
+
+from scholar_form.services.selection_stages import (
+    SelectionStagesPaused, application_url, selection_application_for, transition_application,
+)
 
 User = get_user_model()
 
@@ -113,7 +116,10 @@ class StaffScholarDossierView(TemplateView):
         from .forms import SendNotificationForm
         notif_form = SendNotificationForm()
 
+        application = selection_application_for(self.request, user)
         ctx.update({
+            "selection_application": application,
+            "selection_applications": user.selection_applications.filter(selection_id__isnull=False).select_related("selection"),
             'user_obj': user,
             "summary": {
                 "questionnaire_done": questionnaire_done,
@@ -133,7 +139,7 @@ class StaffScholarDossierView(TemplateView):
             "status_form": status_form,
             "profile_form": profile_form,
             "selection_step_form": SelectionStepUpdateForm(
-                instance=user.user_info
+                instance=application
             ),
             "favorite_notes": favorite_notes,
         })
@@ -215,30 +221,22 @@ def staff_scholar_action(request, user_id: int):
 
 
     elif action == "change_selection_step":
-        uinfo = user.user_info
-        old_step = uinfo.selection_step
-        form = SelectionStepUpdateForm(request.POST, instance=uinfo)
-        if form.is_valid():
-            updated_obj = form.save(commit=False)
-            new_step = updated_obj.selection_step
-            send_url = BASE_URL
-            if new_step == "test":
-                send_url += "/form/testing"
-
-            updated_obj.save()
-            if old_step != new_step:
-                notif = Notification.objects.create(
-                    message=f"Теперь ты на этапе отбора: {uinfo.get_selection_step_display()}, проверь свой кабинет {send_url}",
-                    sender=request.user
-                )
-                UserNotification.objects.create(
-                    notification=notif,
-                    recipient=user
-                )
-            messages.success(request, "Этап отбора обновлён.")
+        application = selection_application_for(request, user)
+        form = SelectionStepUpdateForm(request.POST)
+        if application is None:
+            messages.error(request, "У участника нет заявки на отбор.")
+        elif form.is_valid():
+            try:
+                transition_application(application, form.cleaned_data["selection_step"], request.user)
+            except SelectionStagesPaused:
+                messages.error(request, "Переходы отбора приостановлены.")
+            else:
+                messages.success(request, "Этап отбора обновлён.")
         else:
             messages.error(request, "Ошибка обновления этапа.")
-        return redirect(request.META.get("HTTP_REFERER", "/"))
+        if application:
+            return redirect(application_url("staff_scholar_dossier", application, user_id=user_id))
+        return redirect("staff_scholar_dossier", user_id=user_id)
     else:
         messages.error(request, "Неизвестное действие.")
 

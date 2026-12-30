@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect
 
 from scholar_form.models import UserInfo
+from scholar_form.services.selection_stages import selection_application_for
 
 
 STEP_ORDER = [
@@ -20,12 +21,6 @@ STEP_ORDER = [
 
 def step_index(step: str) -> int:
     return STEP_ORDER.index(step)
-
-
-def can_access_step(uinfo: UserInfo, step: str) -> bool:
-    if not uinfo.selection_step:
-        return False
-    return step_index(step) <= step_index(uinfo.selection_step)
 
 
 def require_selection_step(required_step):
@@ -43,12 +38,16 @@ def require_selection_step(required_step):
                     )
                 return redirect_to_login(request.get_full_path())
 
-            uinfo, _ = UserInfo.objects.get_or_create(user=request.user)
-
-            if required_step and not can_access_step(uinfo, required_step):
+            application = selection_application_for(request, request.user)
+            if (
+                application is None
+                or application.selection_step not in STEP_ORDER
+                or step_index(required_step) > step_index(application.selection_step)
+            ):
                 messages.warning(request, "Сначала завершите предыдущий этап.")
                 return redirect("form_step_entry")
 
+            request.selection_application = application
             return view_func(request, *args, **kwargs)
 
         return _wrapped_view

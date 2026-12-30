@@ -566,7 +566,7 @@ def export_users_xlsx(request):
                   ml.word_count() if ml else "",
 
                   # UserInfo
-                  ui.selection_step if ui else "",
+                  questionnaire.selection_step if user.season_questionnaires else "",
                   questionnaire.form_status if questionnaire else "",
                   questionnaire.revision_comment if questionnaire else "",
                   _dt(questionnaire.revision_requested_at) if questionnaire else "",

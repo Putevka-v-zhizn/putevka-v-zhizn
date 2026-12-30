@@ -132,20 +132,21 @@
                               class="row g-2">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="change_selection_step">
+                            {% include "staff_templates/selection_application_field.html" %}
 
                             <div class="col-12 col-sm-8">
                                 {{ selection_step_form.selection_step }}
                             </div>
 
                             <div class="col-12 col-sm-4 d-grid">
-                                <button class="btn btn-primary">Сохранить</button>
+                                <button class="btn btn-primary" {% if not selection_applications %}disabled{% endif %}>Сохранить</button>
                             </div>
                         </form>
 
                         <div class="form-text mt-2">
                             Текущий:
                             <strong>
-                                {{ user_obj.user_info.get_selection_step_display }}
+                                {{ selection_application.get_selection_step_display|default:"Нет заявки" }}
                             </strong>
                         </div>
                     </div>

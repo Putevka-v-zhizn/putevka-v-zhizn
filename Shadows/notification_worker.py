@@ -21,8 +21,8 @@ from django.utils import timezone
 from core.bot import send_tg_notification_to_user
 from core.services.email_service import send_email_to_user
 
-from django.conf import settings
 from core.models import UserNotification
+from scholar_form.models import SelectionStageControl
 
 from django.db import models
 
@@ -35,95 +35,100 @@ BASE_URL = config.BASE_URL
 
 
 def process_batch():
-    now = timezone.now()
+    queued = UserNotification.objects.filter(cancelled_at__isnull=True).filter(
+        Q(tg_sent_at__isnull=True) | Q(email_sent_at__isnull=True)
+    )
+    if SelectionStageControl.objects.filter(pk=1, paused=True).exists():
+        queued = queued.filter(notification__selection_application__isnull=True)
 
-    with transaction.atomic():
-        ids = list(
-            UserNotification.objects
-            .select_for_update(skip_locked=True, of=("self",))
-            .filter(Q(tg_sent_at__isnull=True) | Q(email_sent_at__isnull=True))
-            .order_by("id")
-            .values_list("id", flat=True)[:BATCH_SIZE]
-        )
+    batch = list(queued.order_by("id").values_list("id", "notification__selection_application_id")[:BATCH_SIZE])
+    return sum(process_notification(item_id, application_id) for item_id, application_id in batch)
 
-    if not ids:
+
+@transaction.atomic
+def process_notification(item_id, application_id):
+    if application_id and SelectionStageControl.lock().paused:
+        return 0
+    item = (
+        UserNotification.objects.select_for_update(skip_locked=True, of=("self",))
+        .select_related("notification", "recipient", "notification__sender")
+        .filter(pk=item_id, cancelled_at__isnull=True)
+        .first()
+    )
+    if item is None or (item.tg_sent_at and item.email_sent_at):
         return 0
 
-    items = list(
-        UserNotification.objects
-        .filter(id__in=ids)
-        .select_related("notification", "recipient", "notification__sender")
-        .order_by("id")
+    now = timezone.now()
+    notif = item.notification
+    user = item.recipient
+    url = f"{BASE_URL.rstrip('/')}{notif.action_path}" if notif.action_path else BASE_URL
+    button = "Открыть этап заявки" if notif.action_path else "🌐 Открыть сайт"
+    telegram_options = {"selection_notification": item} if application_id else {}
+    telegram_message = escape(notif.message) if application_id else notif.message
+
+    msg = (
+        "📬 <b>Новое уведомление!</b>\n\n"
+        f"{telegram_message}\n\n"
+        f"👤 <b>Отправитель:</b> {notif.public_sender_name}\n"
+        f"{notif.contact_footer}\n"
     )
 
-    sent = 0
-
-    for item in items:
-        notif = item.notification
-        user = item.recipient
-
-        msg = (
-            "📬 <b>Новое уведомление!</b>\n\n"
-            f"{notif.message}\n\n"
-            f"👤 <b>Отправитель:</b> {notif.public_sender_name}\n"
-            f"{notif.contact_footer}\n"
+    try:
+        UserNotification.objects.filter(pk=item.pk).update(
+            send_attempts=models.F("send_attempts") + 1
         )
 
-        try:
-            UserNotification.objects.filter(pk=item.pk).update(
-                send_attempts=models.F("send_attempts") + 1
+        if item.tg_sent_at is None:
+            send_tg_notification_to_user(
+                user,
+                msg,
+                url=url,
+                button_text=button,
+                **telegram_options,
             )
-
-            if item.tg_sent_at is None:
-                send_tg_notification_to_user(
-                    user,
-                    msg,
-                    url=BASE_URL,
-                    button_text="🌐 Открыть сайт",
-                )
-                updated = UserNotification.objects.filter(pk=item.pk, tg_sent_at__isnull=True).update(
-                    tg_sent_at=now,
-                    last_error="",
-                )
-                if updated:
-                    logger.info(f"TG sent to {user.username} (id={item.pk})")
-
-            if item.email_sent_at is None:
-                send_email_to_user(
-                    subject="Новое уведомление",
-                    user=user,
-                    text=(
-                        "У вас новое уведомление.\n\n"
-                        f"{notif.message}\n\n"
-                        f"Отправитель: {notif.public_sender_name}\n"
-                        f"{notif.contact_footer}\n"
-                        f"Открыть сайт: {BASE_URL}"
-                    ),
-                    html=(
-                        "<b>📬 Новое уведомление!</b><br><br>"
-                        f"{escape(notif.message).replace(chr(10), '<br>')}<br><br>"
-                        f"<b>Отправитель:</b> {escape(notif.public_sender_name)}<br>"
-                        f"Вопросы? Напишите: <a href='mailto:{escape(notif.contact_email)}'>{escape(notif.contact_email)}</a><br>"
-                        f"<a href='{BASE_URL}'>🌐 Открыть сайт</a>"
-                    ),
-                    reply_to=[notif.contact_email],
-                )
-                updated = UserNotification.objects.filter(pk=item.pk, email_sent_at__isnull=True).update(
-                    email_sent_at=now,
-                    last_error="",
-                )
-                if updated:
-                    logger.info(f"Email sent to {user.username} (id={item.pk})")
-
-            sent += 1
-
-        except Exception as e:
-            logger.exception(f"Error sending notification id={item.pk}: {e}")
-            UserNotification.objects.filter(pk=item.pk).update(
-                last_error=str(e)
+            updated = UserNotification.objects.filter(pk=item.pk, tg_sent_at__isnull=True).update(
+                tg_sent_at=now,
+                last_error="",
             )
+            if updated:
+                logger.info(f"TG sent to {user.username} (id={item.pk})")
 
-    return sent
+        if item.email_sent_at is None:
+            send_email_to_user(
+                subject="Новое уведомление",
+                user=user,
+                text=(
+                    "У вас новое уведомление.\n\n"
+                    f"{notif.message}\n\n"
+                    f"Отправитель: {notif.public_sender_name}\n"
+                    f"{notif.contact_footer}\n"
+                    f"{button}: {url}"
+                ),
+                html=(
+                    "<b>📬 Новое уведомление!</b><br><br>"
+                    f"{escape(notif.message).replace(chr(10), '<br>')}<br><br>"
+                    f"<b>Отправитель:</b> {escape(notif.public_sender_name)}<br>"
+                    f"Вопросы? Напишите: <a href='mailto:{escape(notif.contact_email)}'>{escape(notif.contact_email)}</a><br>"
+                    f"<a href='{escape(url)}'>{button}</a>"
+                ),
+                reply_to=[notif.contact_email],
+            )
+            updated = UserNotification.objects.filter(pk=item.pk, email_sent_at__isnull=True).update(
+                email_sent_at=now,
+                last_error="",
+            )
+            if updated:
+                logger.info(f"Email sent to {user.username} (id={item.pk})")
+
+        return 1
+
+    except Exception as e:
+        logger.exception(f"Error sending notification id={item.pk}: {e}")
+        UserNotification.objects.filter(pk=item.pk).update(
+            last_error=str(e)
+        )
+
+    return 0
 
 
 def main():

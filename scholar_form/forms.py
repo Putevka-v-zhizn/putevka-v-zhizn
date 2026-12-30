@@ -16,6 +16,7 @@ from formtools.wizard.views import SessionWizardView
 
 from my_study.models import Subject
 from .models import ScholarVideo, Selection, SelectionApplication, UserInfo, UserPersonalData
+from .services.selection_stages import selection_application_for
 
 
 logger = logging.getLogger(__name__)
@@ -270,24 +271,31 @@ TEMPLATES = {
 
 
 class ApplicationWizard(SessionWizardView):
+    def get_prefix(self, request, *args, **kwargs):
+        prefix = super().get_prefix(request, *args, **kwargs)
+        self.get_form_instance(None)
+        if self.selection_id != SelectionApplication.SEASON_ID:
+            return f"{prefix}_{self.selection_id}"
+        return prefix
+
     def get_template_names(self):
         return [TEMPLATES[self.steps.current]]
 
     def get_form_instance(self, step):
         if not hasattr(self, "_application"):
-            self._application = SelectionApplication.objects.filter(
-                user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
-            ).first() or SelectionApplication(
-                user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
+            application = selection_application_for(self.request, self.request.user)
+            self.selection_id = application.selection_id if application else SelectionApplication.SEASON_ID
+            self._application = application or SelectionApplication(
+                user=self.request.user, selection_id=self.selection_id,
             )
         return self._application
 
     def _lock_application(self):
-        if not Selection.objects.filter(pk=SelectionApplication.SEASON_ID).exists():
+        if not Selection.objects.filter(pk=self.selection_id).exists():
             return None
         get_user_model().objects.select_for_update().get(pk=self.request.user.pk)
         application, _ = SelectionApplication.objects.select_for_update().get_or_create(
-            user=self.request.user, selection_id=SelectionApplication.SEASON_ID,
+            user=self.request.user, selection_id=self.selection_id,
         )
         self._application = application
         return application
@@ -297,7 +305,7 @@ class ApplicationWizard(SessionWizardView):
             return False
         now = timezone.now()
         return Selection.objects.filter(
-            pk=SelectionApplication.SEASON_ID,
+            pk=self.selection_id,
             direction__code__in=("talents", "main"), state=Selection.State.PUBLISHED,
             opens_at__lte=now, closes_at__gt=now,
         ).exists()
