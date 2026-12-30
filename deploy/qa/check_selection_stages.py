@@ -97,7 +97,7 @@ def verify():
             assert process_batch() == 2
             assert process_batch() == 0
         assert not deliveries.filter(email_sent_at__isnull=True).exists()
-        with urlopen("http://mailpit:8025/api/v1/messages", timeout=10) as inbox:
+        with urlopen("http://mailpit:8025/mailpit/api/v1/messages", timeout=10) as inbox:
             assert candidate.username.encode() in inbox.read(), "QA notification not found in Mailpit"
         call_command("selection_stage_transitions", "resume", stdout=StringIO())
         assert not SelectionStageControl.objects.get(pk=1).paused
