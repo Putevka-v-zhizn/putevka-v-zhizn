@@ -24,6 +24,11 @@ on:
         type: boolean
         default: false
 
+      verify_motivation_letters_only:
+        description: "Test motivation letters on the deployed production stack without deploying"
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -35,7 +40,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: inputs.confirm
+    if: inputs.confirm && !inputs.verify_motivation_letters_only
     name: Deploy ${{ github.ref_name }} to production
     runs-on: ubuntu-latest
     environment: production
@@ -247,6 +252,33 @@ jobs:
             compose exec -T web python manage.py check_seasonal_questionnaire --host "$deploy_healthcheck_host"
           fi
           REMOTE
+
+  verify-motivation-letters:
+    if: inputs.confirm && inputs.verify_motivation_letters_only
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the deployed step 6 release
+        env:
+          DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.PROD_DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
+          DEPLOY_HEALTHCHECK_HOST: ${{ vars.PROD_HEALTHCHECK_HOST }}
+          DEPLOY_SSH_KEY: ${{ secrets.PROD_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.PROD_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/production_deploy_key
+          chmod 600 ~/.ssh/production_deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          host=$(printf '%q' "$DEPLOY_HEALTHCHECK_HOST")
+          remote="cd $(printf '%q' "$DEPLOY_PATH") && test \$(git rev-parse HEAD) = e0f5dac4437ada4ba726827918f3f53668f74308 && bash scripts/wait-for-web-ready.sh $host && docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T -e STEP6_SMOKE_HOST=$host web python manage.py shell --verbosity 0"
+          python -c 'from pathlib import Path; print("exec(compile(" + repr(Path("deploy/production/check_step6_letters.py").read_text(encoding="utf-8")) + ", \"production_step6_letters\", \"exec\"))")' > /tmp/verify-step6.py
+          ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "$remote" < /tmp/verify-step6.py | tee /tmp/verify-step6.log
+          grep -q '^STEP6_QA_OK ' /tmp/verify-step6.log
 
   deploy-mcp:
     needs: deploy
