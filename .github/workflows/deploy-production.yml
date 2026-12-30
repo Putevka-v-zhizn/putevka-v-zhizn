@@ -12,6 +12,11 @@ on:
         description: "Verify migrated season 1 questionnaires and repeat control submission"
         type: boolean
         default: false
+      migrate_test_assignments:
+        description: "Pause the web service and snapshot test assignments before the step 5 migration"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,6 +64,7 @@ jobs:
           DEPLOY_REF: ${{ github.ref }}
           DEPLOY_SHA: ${{ github.sha }}
           VERIFY_SEASONAL_QUESTIONNAIRE: ${{ inputs.verify_seasonal_questionnaire }}
+          MIGRATE_TEST_ASSIGNMENTS: ${{ inputs.migrate_test_assignments }}
         run: |
           set -euo pipefail
 
@@ -75,7 +81,7 @@ jobs:
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
             "$DEPLOY_USER@$DEPLOY_HOST" \
-            "DEPLOY_REF_B64='$deploy_ref_b64' DEPLOY_SHA_B64='$deploy_sha_b64' DEPLOY_PATH_B64='$deploy_path_b64' DEPLOY_HEALTHCHECK_HOST_B64='$deploy_healthcheck_host_b64' VERIFY_SEASONAL_QUESTIONNAIRE='$VERIFY_SEASONAL_QUESTIONNAIRE' bash -s" <<'REMOTE'
+            "DEPLOY_REF_B64='$deploy_ref_b64' DEPLOY_SHA_B64='$deploy_sha_b64' DEPLOY_PATH_B64='$deploy_path_b64' DEPLOY_HEALTHCHECK_HOST_B64='$deploy_healthcheck_host_b64' VERIFY_SEASONAL_QUESTIONNAIRE='$VERIFY_SEASONAL_QUESTIONNAIRE' MIGRATE_TEST_ASSIGNMENTS='$MIGRATE_TEST_ASSIGNMENTS' bash -s" <<'REMOTE'
           set -euo pipefail
 
           decode() {
@@ -121,8 +127,58 @@ jobs:
           compose() {
             docker compose -f docker-compose.yml -f docker-compose.production.yml "$@"
           }
+          db_query() {
+            compose exec -T db sh -c 'PGOPTIONS="-c lock_timeout=5s -c statement_timeout=60s" psql -X -v ON_ERROR_STOP=1 -At -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+          }
           git reset --hard "$deploy_sha"
-          compose up -d --build --wait --wait-timeout 60
+          if [ "$MIGRATE_TEST_ASSIGNMENTS" = true ]; then
+            missing=$(db_query <<'SQL'
+          SELECT count(*) FROM review_by_tutor_testassignment AS assignment
+          WHERE NOT EXISTS (
+            SELECT 1 FROM scholar_form_selectionapplication AS application
+            WHERE application.user_id = assignment.user_id AND application.selection_id = 1
+          );
+          SQL
+            )
+            if [ "$missing" != 0 ]; then
+              echo "Test assignment migration blocked: $missing assignments have no application for selection 1." >&2
+              exit 1
+            fi
+            compose build web
+            umask 077
+            mkdir -p .test-assignment-backups
+            snapshot=$(mktemp ".test-assignment-backups/step5-${deploy_sha:0:12}-XXXXXX.csv")
+            compose stop web
+            if ! db_query > "$snapshot" <<'SQL'
+          COPY (SELECT * FROM review_by_tutor_testassignment ORDER BY id) TO STDOUT WITH (FORMAT csv, HEADER true);
+          SQL
+            then
+              compose start web
+              exit 1
+            fi
+            echo "Saved pre-migration snapshot on the production server: $snapshot"
+            compose run --rm --no-deps -T --entrypoint python web -m production_entry web -- manage.py migrate --noinput
+            db_query <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1 FROM django_migrations
+              WHERE app = 'review_by_tutor' AND name = '0005_bind_tests_to_first_selection'
+            ) OR EXISTS (
+              SELECT 1 FROM review_by_tutor_testassignment AS assignment
+              LEFT JOIN scholar_form_selectionapplication AS application
+                ON application.id = assignment.selection_application_id
+              WHERE application.user_id IS DISTINCT FROM assignment.user_id
+                 OR application.selection_id IS DISTINCT FROM 1
+            ) THEN
+              RAISE EXCEPTION 'Test assignment migration or application binding verification failed';
+            END IF;
+          END $$;
+          SQL
+            compose up -d --wait --wait-timeout 60
+          else
+            compose up -d --build --wait --wait-timeout 60
+          fi
           compose exec -T db sh -c 'PGOPTIONS="-c lock_timeout=5s -c statement_timeout=15s" psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < deploy/postgres/query-statistics.sql
           compose ps
 

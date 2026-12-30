@@ -4,9 +4,19 @@
     <div class="container py-4">
         <div class="d-flex align-items-center mb-3">
             <h4 class="mb-0">Тестирование (пользователь ID {{ target_user_id }})</h4>
-            <a class="btn btn-sm btn-primary ms-auto" href="{% url 'staff_testing_create' %}?user_id={{ user_obj.id }}">Назначить
-                тест</a>
+            {% if selection_application %}
+                <a class="btn btn-sm btn-primary ms-auto" href="{% url 'staff_testing_create' %}?user_id={{ user_obj.id }}&amp;application_id={{ selection_application.pk }}">Назначить тест</a>
+            {% endif %}
         </div>
+
+        {% if selection_applications %}
+            <form method="get" class="d-flex align-items-end gap-2 mb-3">
+                <div class="flex-grow-1">
+                    {% include "staff_templates/selection_application_field.html" %}
+                </div>
+                <button class="btn btn-outline-primary" type="submit">Открыть</button>
+            </form>
+        {% endif %}
 
         {% if items %}
             <div class="list-group">

@@ -17,7 +17,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.mail import send_mail
 from django.core.paginator import Paginator, PageNotAnInteger, EmptyPage
 from django.db import transaction
-from django.db.models import Q, Subquery, OuterRef, Count, Exists, CharField, Value, When, Case, IntegerField
+from django.db.models import Subquery, OuterRef, Count, Exists, CharField, Value, When, Case, IntegerField
 from django.http import Http404, FileResponse, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
@@ -47,7 +47,7 @@ from review_by_tutor.models import Interview, TestAssignment, InterviewPreparati
 from review_by_tutor.services.interview_xlsx import build_prefilled_interview_xlsx, import_interview_result_xlsx
 from review_by_tutor.services.staff_users import build_staff_users_queryset, get_staff_users_filters
 from review_by_tutor.utils.contact_form import handle_send_notification
-from review_by_tutor.utils.selection_stages import require_selection_step
+from review_by_tutor.utils.selection_stages import require_selection_step, require_test_writes_enabled
 from scholar_form.models import (
     InterviewInstruction, ScholarVideo, Selection, SelectionApplication, StaffNote, UserInfo, UserPersonalData,
 )
@@ -1670,22 +1670,29 @@ def download_uploaded_interview_template(request, user_id: int):
 @require_selection_step(UserInfo.SelectionStep.TEST)
 def testing_list_for_candidate(request):
     application = request.selection_application
-    tests = Q(selection_application=application)
-    if application.selection_id == SelectionApplication.SEASON_ID:
-        tests |= Q(selection_application__isnull=True)
-    items = TestAssignment.objects.filter(tests, user=request.user).order_by("-assigned_at", "-id")
+    items = TestAssignment.objects.filter(
+        selection_application=application, user=request.user,
+    ).order_by("-assigned_at", "-id")
     return render(request, "testing.html", {"items": items, "user_obj": request.user, "active": "testing", "testing_instruction": TestingInstruction.get_current()})
 
 
 @user_passes_test(_staff_check)
 def testing_list_for_user(request, user_id):
-    send_notification_form = handle_send_notification(request, User.objects.get(pk=user_id))
+    user = get_object_or_404(User, pk=user_id)
+    application = selection_application_for(request, user)
+    send_notification_form = handle_send_notification(request, user)
     items = (TestAssignment.objects
              .select_related("user", "assigned_by", "result_filled_by")
-             .filter(user_id=user_id)
+             .filter(user=user, selection_application=application)
              .order_by("-assigned_at", "-id"))
+    if application is None:
+        items = items.none()
     return render(request, "staff_templates/testing/list.html",
-                  {"items": items, "target_user_id": user_id, "user_obj": get_object_or_404(User, pk=user_id),
+                  {"items": items, "target_user_id": user_id, "user_obj": user,
+                   "selection_application": application,
+                   "selection_applications": user.selection_applications.filter(
+                       selection_id__isnull=False,
+                   ).select_related("selection"),
                    "active": 'testing', "send_notification_form": send_notification_form,
 })
 
@@ -1722,7 +1729,7 @@ def testing_create(request):
                 except SelectionStagesPaused:
                     form.add_error(None, "Переходы отбора приостановлены.")
                 else:
-                    return redirect("staff_testing_list_for_user", user_id=obj.user_id)
+                    return redirect(application_url("staff_testing_list_for_user", application, user_id=obj.user_id))
     else:
         if fixed_user:
             form = TestAssignmentCreateForm(initial={"user": fixed_user.id})
@@ -1743,13 +1750,19 @@ def testing_create(request):
 
 
 @user_passes_test(_staff_check)
+@require_test_writes_enabled
 def testing_edit(request, pk):
-    obj = get_object_or_404(TestAssignment, pk=pk)
+    obj = get_object_or_404(
+        TestAssignment.objects.select_related("selection_application"),
+        pk=pk, selection_application__isnull=False,
+    )
     if request.method == "POST":
         form = TestAssignmentEditForm(request.POST, instance=obj)
         if form.is_valid():
             form.save()
-            return redirect("staff_testing_list_for_user", user_id=obj.user_id)
+            return redirect(application_url(
+                "staff_testing_list_for_user", obj.selection_application, user_id=obj.user_id,
+            ))
     else:
         form = TestAssignmentEditForm(instance=obj)
     return render(request, "staff_templates/testing/form.html",
@@ -1764,8 +1777,15 @@ def notify_participant(user, subject: str, message: str, sender=None):
     UserNotification.objects.create(notification=notif, recipient=user)
 
 @user_passes_test(_staff_check)
+@require_test_writes_enabled
 def testing_fill_result(request, pk):
-    obj = get_object_or_404(TestAssignment, pk=pk)
+    obj = get_object_or_404(
+        TestAssignment.objects.select_related("selection_application"),
+        pk=pk, selection_application__isnull=False,
+    )
+    list_url = application_url(
+        "staff_testing_list_for_user", obj.selection_application, user_id=obj.user_id,
+    )
 
     res_form = TestResultForm(instance=obj)
     rev_form = TestRevisionForm(instance=obj)
@@ -1794,7 +1814,7 @@ def testing_fill_result(request, pk):
                         sender=request.user,
                     )
 
-                return redirect("staff_testing_list_for_user", user_id=obj.user_id)
+                return redirect(list_url)
 
 
         else:
@@ -1816,7 +1836,7 @@ def testing_fill_result(request, pk):
                     sender=request.user,
                 )
 
-                return redirect("staff_testing_list_for_user", user_id=obj.user_id)
+                return redirect(list_url)
 
     else:
         res_form = TestResultForm(instance=obj)

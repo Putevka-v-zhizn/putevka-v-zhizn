@@ -1,9 +1,12 @@
 from symtable import Class
 
+from django import forms
 from django.contrib import admin
+from django.utils.decorators import method_decorator
 
 from review_by_tutor.models import Interview, TestAssignment, InterviewPreparation, InterviewTemplate, TestTemplate, \
     TestingInstruction
+from review_by_tutor.utils.selection_stages import require_test_writes_enabled
 
 
 @admin.register(Interview)
@@ -13,8 +16,25 @@ class InterviewNoteAdmin(admin.ModelAdmin):
     search_fields = ("notes", "user__username", "author__username")
 
 
+class TestAssignmentAdminForm(forms.ModelForm):
+    class Meta:
+        model = TestAssignment
+        fields = "__all__"
+
+    def clean(self):
+        cleaned_data = super().clean()
+        user = cleaned_data.get("user")
+        application = cleaned_data.get("selection_application")
+        if application is None or application.selection_id is None:
+            self.add_error("selection_application", "Выберите заявку на отбор.")
+        elif user and application.user_id != user.pk:
+            self.add_error("selection_application", "Заявка должна принадлежать кандидату.")
+        return cleaned_data
+
+
 @admin.register(TestAssignment)
 class TestAssignmentAdmin(admin.ModelAdmin):
+    form = TestAssignmentAdminForm
     list_display = (
         "title",
         "user",
@@ -31,6 +51,10 @@ class TestAssignmentAdmin(admin.ModelAdmin):
     search_fields = ("title", "user__username", "user__first_name", "user__last_name")
     autocomplete_fields = ("user", "assigned_by", "result_filled_by")
     readonly_fields = ("assigned_at", "result_filled_at", "completed_at")
+
+    @method_decorator(require_test_writes_enabled)
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        return super().changeform_view(request, object_id, form_url, extra_context)
 
 
 @admin.register(InterviewPreparation)
