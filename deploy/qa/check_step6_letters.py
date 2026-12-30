@@ -7,7 +7,8 @@ from zipfile import ZipFile
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import connection, models, transaction
+from django.core.signals import request_finished, request_started
+from django.db import close_old_connections, connection, models, transaction
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -28,6 +29,10 @@ print("QA_DATABASE postgresql and step 6 migration verified")
 host = urlsplit(os.environ["BASE_URL"]).hostname
 User = get_user_model()
 suffix = uuid4().hex[:12]
+# Test requests share the outer transaction. PostgreSQL closes an in-transaction
+# connection if the normal request-start handler checks its autocommit state.
+request_started.disconnect(close_old_connections)
+request_finished.disconnect(close_old_connections)
 with transaction.atomic():
     candidate = User.objects.create_user(username=f"qa-letter-{suffix}", email=f"qa-letter-{suffix}@example.test")
     staff = User.objects.create_user(username=f"qa-staff-{suffix}", is_staff=True)
