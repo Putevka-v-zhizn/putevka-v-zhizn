@@ -270,6 +270,15 @@ jobs:
           connection = ['ssh', '-i', os.path.expanduser('~/.ssh/qa_deploy_key'), os.environ['DEPLOY_USER'] + '@' + os.environ['DEPLOY_HOST']]
           directory = 'cd ' + shlex.quote(os.environ['DEPLOY_PATH'])
           if os.environ['QA_ACTION'] == 'diagnose':
+              if os.environ['ACCOUNTS_JSON'] == 'selection-stage-smoke':
+                  remote = directory + ' && docker compose --env-file .env -f docker-compose.qa.yml exec -T web python manage.py shell --verbosity 0'
+                  script = pathlib.Path('deploy/qa/check_selection_stages.py').read_text(encoding='utf-8')
+                  wrapped = 'exec(compile(' + repr(script) + ', "qa_selection_stages", "exec"))\n'
+                  result = subprocess.run(connection + [remote], input=wrapped, text=True, check=True, stdout=subprocess.PIPE)
+                  if 'QA_SELECTION_STAGES_OK' not in result.stdout.split():
+                      raise SystemExit('QA selection stage verification failed')
+                  print(result.stdout, flush=True)
+                  sys.exit(0)
               subprocess.run(connection + [directory + ' && df -h && docker system df && docker ps --format "{{.Names}} {{.Image}}" && docker compose --env-file .env -f docker-compose.qa.yml ps && docker compose --env-file .env -f docker-compose.qa.yml logs --tail=80 web'], check=True)
               sys.exit(0)
           if os.environ['QA_ACTION'] == 'seed-nto-demo':
