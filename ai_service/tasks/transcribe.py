@@ -1,5 +1,6 @@
-import os
+import json
 import logging
+import os
 import subprocess
 import tempfile
 import time
@@ -23,6 +24,11 @@ DIARIZE_CHUNK_SECONDS = int(os.getenv("OPENAI_DIARIZE_CHUNK_SECONDS", "300"))
 DIARIZE_CHUNK_OVERLAP_SECONDS = int(os.getenv("OPENAI_DIARIZE_CHUNK_OVERLAP_SECONDS", "1"))
 
 
+class NoAudioStreamError(RuntimeError):
+    def __init__(self):
+        super().__init__("В видео нет аудиодорожки. Для транскрибации загрузите видео со звуком.")
+
+
 def _run(cmd: list[str], error_prefix: str) -> str:
     started = time.monotonic()
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -34,20 +40,25 @@ def _run(cmd: list[str], error_prefix: str) -> str:
 
 
 def _probe_duration_seconds(media_path: str) -> float:
-    out = _run(
+    output = _run(
         [
             "ffprobe",
             "-v",
             "error",
+            "-select_streams",
+            "a",
             "-show_entries",
-            "format=duration",
+            "stream=index:format=duration",
             "-of",
-            "default=noprint_wrappers=1:nokey=1",
+            "json",
             media_path,
         ],
         "ffprobe",
-    ).strip()
-    return float(out)
+    )
+    metadata = json.loads(output)
+    if not metadata["streams"]:
+        raise NoAudioStreamError()
+    return float(metadata["format"]["duration"])
 
 
 def _extract_audio(video_path: str, audio_path: str, start_sec: int | None = None, duration_sec: int | None = None) -> None:
