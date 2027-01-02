@@ -1,6 +1,7 @@
 """Verify the deployed step 7 using existing read access and synthetic control videos."""
 
 import base64
+import logging
 import os
 from datetime import timedelta
 from uuid import uuid4
@@ -93,6 +94,11 @@ def verify_release():
     else:
         raise RuntimeError("Could not read a pre-release video")
     print("STEP7_OLD_VIDEO_OK", flush=True)
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.ERROR)
+    logging.getLogger("scholar_form.views").addHandler(handler)
+    logging.getLogger("scholar_form.signals").addHandler(handler)
+    handler.setLevel(logging.WARNING)
 
     def upload_video(color):
         payload = video_bytes[color]
