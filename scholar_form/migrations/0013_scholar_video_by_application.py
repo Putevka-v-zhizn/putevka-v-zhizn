@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.db import migrations, models
 import django.db.models.deletion
+from django.db.migrations.exceptions import IrreversibleError
 from django.db.models import OuterRef, Subquery
 
 
@@ -25,6 +26,14 @@ def bind_videos_and_save_asset_paths(apps, schema_editor):
             assets.bulk_create(batch)
             batch.clear()
     assets.bulk_create(batch)
+
+
+def prevent_loss_of_video_history(apps, schema_editor):
+    alias = schema_editor.connection.alias
+    videos = apps.get_model("scholar_form", "ScholarVideo").objects.using(alias)
+    assets = apps.get_model("scholar_form", "ScholarVideoAsset").objects.using(alias)
+    if assets.exists() or videos.filter(selection_application__isnull=False).exists():
+        raise IrreversibleError("Keep the step 7 schema to preserve video history and application links.")
 
 
 class Migration(migrations.Migration):
@@ -63,5 +72,5 @@ class Migration(migrations.Migration):
             name='video',
             field=models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='assets', to='scholar_form.scholarvideo'),
         ),
-        migrations.RunPython(bind_videos_and_save_asset_paths),
+        migrations.RunPython(bind_videos_and_save_asset_paths, prevent_loss_of_video_history),
     ]
