@@ -64,7 +64,7 @@ from scholar_form.services.yandex_disk import (
     get_resource_metadata,
     upload_file_to_yandex_disk,
 )
-from scholar_form.views import build_video_asset_context
+from scholar_form.views import VIDEO_WRITES_PAUSED_MESSAGE, build_video_asset_context
 
 logger = logging.getLogger(__name__)
 User = get_user_model()
@@ -298,9 +298,7 @@ def _apply_scholar_video_public_link(video: ScholarVideo, source_value: str):
     video.yandex_disk_path = build_public_resource_ref(source_ref, public_path)
     video.yandex_disk_uploaded_at = timezone.now()
     video.yandex_disk_error = ""
-    video.transcript_status = "PENDING"
-    video.transcript_error = ""
-    video.transcript_text = ""
+    video.reset_transcription()
     video.file = None
 
 
@@ -759,25 +757,35 @@ def staff_profile_detail(request, user_id: int):
 @transaction.atomic
 def staff_video_detail(request, user_id: int):
     user_obj = get_object_or_404(User, pk=user_id)
-    send_notification_form = handle_send_notification(request, user_obj)
+    application = selection_application_for(request, user_obj)
+    detail_url = (
+        application_url("staff_video_detail", application, user_id=user_id)
+        if application and (request.GET.get("application_id") or request.POST.get("application_id"))
+        else reverse("staff_video_detail", kwargs={"user_id": user_id})
+    )
+    if request.method == "POST" and settings.SCHOLAR_VIDEO_WRITES_PAUSED:
+        deadline_action = (
+            "action_deadline_save" in request.POST or "action_deadline_clear" in request.POST
+        )
+        if not deadline_action and request.POST.get("action") != "send_notification":
+            return HttpResponse(VIDEO_WRITES_PAUSED_MESSAGE, status=503)
 
-    video = (ScholarVideo.objects
-             .select_related("user")
-             .filter(user_id=user_id)
-             .first())
+    send_notification_form = handle_send_notification(request, user_obj)
+    videos = ScholarVideo.objects.for_application(user_id, application)
+    if request.method == "POST":
+        videos = videos.select_for_update()
+    video = videos.first()
 
     staff_form = ScholarVideoStaffForm(instance=video) if video else None
     deadline_form = ScholarVideoDeadlineForm(instance=video)
     public_link_form = ScholarVideoYandexPublicLinkForm()
 
     if request.method == "POST" and request.POST.get("action") == "send_notification":
-        handle_send_notification(request, user_obj)
-        logger.info("SADF")
-        return redirect("staff_video_detail", user_id=user_id)
+        return redirect(detail_url)
 
     if request.method == "POST":
         if "action_deadline_save" in request.POST:
-            video, _ = ScholarVideo.objects.select_for_update().get_or_create(user=user_obj)
+            video, _ = ScholarVideo.objects.get_for_update_or_create(user_obj, application)
             previous_deadline = video.deadline_at
             deadline_form = ScholarVideoDeadlineForm(request.POST, instance=video)
             if deadline_form.is_valid():
@@ -794,7 +802,7 @@ def staff_video_detail(request, user_id: int):
                             sender=request.user,
                         )
                 messages.success(request, "Дедлайн обновлён.")
-                return redirect("staff_video_detail", user_id=user_id)
+                return redirect(detail_url)
             messages.error(request, "Исправьте ошибки в форме дедлайна.")
 
         elif "action_deadline_clear" in request.POST:
@@ -804,13 +812,12 @@ def staff_video_detail(request, user_id: int):
                 messages.success(request, "Дедлайн удалён.")
             else:
                 messages.info(request, "Дедлайн не задан — удалять нечего.")
-            return redirect("staff_video_detail", user_id=user_id)
+            return redirect(detail_url)
 
         elif "action_video_link_save" in request.POST:
-            if not video:
-                video = ScholarVideo.objects.create(user=user_obj)
             public_link_form = ScholarVideoYandexPublicLinkForm(request.POST)
             if public_link_form.is_valid():
+                video, _ = ScholarVideo.objects.get_for_update_or_create(user_obj, application)
                 try:
                     _apply_scholar_video_public_link(video, public_link_form.cleaned_data["yandex_public_url"])
                 except YandexDiskError as exc:
@@ -825,39 +832,36 @@ def staff_video_detail(request, user_id: int):
                         "transcript_status",
                         "transcript_error",
                         "transcript_text",
+                        "transcript_updated_at",
                         "updated_at",
                     ])
                     messages.success(request, "Видеовизитка из публичной ссылки Яндекс Диска сохранена.")
-                    return redirect("staff_video_detail", user_id=user_id)
+                    return redirect(detail_url)
             else:
                 messages.error(request, "Укажите корректную публичную ссылку Яндекс Диска.")
 
         else:
+            if video is None:
+                raise Http404
             staff_form = ScholarVideoStaffForm(request.POST, instance=video)
             if staff_form.is_valid():
                 staff_form.save()
                 messages.success(request, "Отзыв/оценка по видео сохранены.")
                 logger.info("Staff %s updated ScholarVideo for user_id=%s", request.user.pk, user_id)
-                return redirect("staff_video_detail", user_id=user_id)
+                return redirect(detail_url)
             messages.error(request, "Исправьте ошибки в форме.")
-
-    asset_context = build_video_asset_context(video) if video else {
-        "video_download_url": None,
-        "schedule_download_url": None,
-        "video_name": "",
-        "schedule_name": "",
-        "video_mime": None,
-    }
 
     return render(request, "staff_templates/video_detail.html", {
         "user_obj": user_obj,
         "video": video,
+        "selection_application": application,
         "form": staff_form,
         "deadline_form": deadline_form,
         "public_link_form": public_link_form,
+        "video_writes_paused": settings.SCHOLAR_VIDEO_WRITES_PAUSED,
         "active": "my_video_page",
         "send_notification_form": send_notification_form,
-        **asset_context,
+        **build_video_asset_context(video),
     })
 
 
@@ -1164,16 +1168,14 @@ def staff_notes_by_user(request, user_id: int):
                  .filter(user=user_obj, is_deleted=False)
                  .order_by("-uploaded_at")[:50])
 
-    try:
-        video = ScholarVideo.objects.select_related("user").get(user=user_obj)
-    except ScholarVideo.DoesNotExist:
-        video = None
+    video = ScholarVideo.objects.for_application(user_obj.pk, application).first()
 
     ctx = {
         "user_obj": user_obj,
         "notes": notes,
         "total_count": paginator.count,
         "letter": letter,
+        "selection_application": application,
         "documents": documents,
         "video": video,
         "active": "notes",

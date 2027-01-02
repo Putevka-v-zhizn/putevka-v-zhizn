@@ -272,8 +272,10 @@ class Command(BaseCommand):
         return test
 
     def _ensure_video(self, user, index):
+        application = user.selection_applications.filter(selection_id=SelectionApplication.SEASON_ID).first()
         ScholarVideo.objects.update_or_create(
             user=user,
+            selection_application=application,
             defaults={
                 "review": "Говорит спокойно, мотивация выглядит устойчивой.",
                 "score": 8 + index % 3,

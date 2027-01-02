@@ -173,7 +173,8 @@ def _build_application_values(user, interview, result=None) -> dict[str, str]:
     info = UserInfo.objects.filter(user=user).first()
     letter = MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID).filter(user=user).first()
     rubric = getattr(letter, "rubric_review", None) if letter else None
-    video = ScholarVideo.objects.filter(user=user).first()
+    application = user.selection_applications.filter(selection_id=SelectionApplication.SEASON_ID).first()
+    video = ScholarVideo.objects.for_application(user.pk, application).first()
     test = _latest_completed_test(user)
 
     planned_exams = ""

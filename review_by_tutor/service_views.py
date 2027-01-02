@@ -19,7 +19,7 @@ from my_study.models import Course, CourseSelection, School
 from review_by_tutor.services.staff_users import build_staff_users_queryset
 from review_by_tutor.views import _staff_check
 from core.models import MotivationLetter
-from scholar_form.models import SelectionApplication, UserPersonalData
+from scholar_form.models import ScholarVideo, SelectionApplication, UserPersonalData
 
 
 def _dt(value):
@@ -494,10 +494,11 @@ def export_users_xlsx(request):
 
     for user in users:
         ui = getattr(user, "user_info", None)
-        questionnaire = next(iter(user.season_questionnaires), ui)
+        application = next(iter(user.season_questionnaires), None)
+        questionnaire = application or ui
         tg = getattr(user, "telegram_account", None)
         ml = MotivationLetter.objects.for_selection(SelectionApplication.SEASON_ID).filter(user=user).first()
-        video = getattr(user, "scholar_video", None)
+        video = ScholarVideo.objects.for_application(user.pk, application).first()
 
         planned_exams = ""
         if questionnaire:

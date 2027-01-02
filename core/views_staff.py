@@ -1,11 +1,13 @@
 from django.apps import apps
 
 from core.models import MotivationLetter
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.core.paginator import Paginator
-from django.http import HttpResponseForbidden
+from django.db import transaction
+from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -14,7 +16,8 @@ from django.views.generic import TemplateView
 from core.models import UserNotification, Notification
 from documents.models import Document
 from review_by_tutor.forms import StatusChangeForm, ProfileChangeForm, SelectionStepUpdateForm
-from scholar_form.models import UserInfo, StaffNote
+from scholar_form.models import ScholarVideo, UserInfo, StaffNote
+from scholar_form.views import VIDEO_WRITES_PAUSED_MESSAGE
 
 from scholar_form.services.selection_stages import (
     SelectionStagesPaused, application_url, selection_application_for, transition_application,
@@ -42,7 +45,7 @@ class StaffScholarDossierView(TemplateView):
 
         User = apps.get_model("auth", "User")
         user = get_object_or_404(
-            User.objects.select_related("user_info", "scholar_video", "telegram_account"),
+            User.objects.select_related("user_info", "telegram_account"),
             pk=user_id
         )
 
@@ -51,8 +54,8 @@ class StaffScholarDossierView(TemplateView):
                                                                                                     "UserNotification")
 
         uinfo = UserInfo.objects.get_or_create(user=user)[0]
-        video = getattr(user, "scholar_video", None)
         application = selection_application_for(self.request, user)
+        video = ScholarVideo.objects.for_application(user.pk, application).first()
         ml = MotivationLetter.objects.for_application(user.pk, application).first()
 
         favorite_notes = (StaffNote.objects
@@ -150,8 +153,9 @@ class StaffScholarDossierView(TemplateView):
 
 
 @staff_member_required
+@transaction.atomic
 def staff_scholar_action(request, user_id: int):
-    user = get_object_or_404(User.objects.select_related("scholar_video"), pk=user_id)
+    user = get_object_or_404(User, pk=user_id)
 
     if request.method != "POST":
         return HttpResponseForbidden("POST only")
@@ -159,9 +163,12 @@ def staff_scholar_action(request, user_id: int):
     action = request.POST.get("action")
 
     if action == "set_video_score":
+        if settings.SCHOLAR_VIDEO_WRITES_PAUSED:
+            return HttpResponse(VIDEO_WRITES_PAUSED_MESSAGE, status=503)
+        application = selection_application_for(request, user)
         form = SetVideoScoreForm(request.POST)
         if form.is_valid():
-            video = getattr(user, "scholar_video", None)
+            video = ScholarVideo.objects.for_application(user.pk, application).select_for_update().first()
             if not video:
                 messages.error(request, "У пользователя нет видеовизитки.")
             else:
@@ -173,6 +180,9 @@ def staff_scholar_action(request, user_id: int):
                 messages.success(request, "Оценка/отзыв по видео сохранены.")
         else:
             messages.error(request, "Исправьте ошибки в форме оценки видео.")
+
+        if application and (request.POST.get("application_id") or request.GET.get("application_id")):
+            return redirect(application_url("staff_scholar_dossier", application, user_id=user_id))
 
     elif action == "send_notification":
         form = SendNotificationForm(request.POST)

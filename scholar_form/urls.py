@@ -13,6 +13,7 @@ urlpatterns = [
          name='apply'),
     path('thank-you/', lambda request: render(request, 'thank_you.html'), name='thank_you'),
     path('personal-info/', views.personal_info, name='personal_info'),
+    path("video/assets/<int:asset_id>/", views.scholar_video_asset, name="scholar_video_asset"),
     path("video/", views.my_video_page, name="my_video_page"),
     path("video/upload-init/", views.my_video_upload_init, name="my_video_upload_init"),
     path("video/upload-finalize/", views.my_video_upload_finalize, name="my_video_upload_finalize"),

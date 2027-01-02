@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+SCHOLAR_VIDEO_WRITES_PAUSED = os.getenv("SCHOLAR_VIDEO_WRITES_PAUSED", "0") == "1"
 MOTIVATION_LETTERS_PAUSED = os.getenv("MOTIVATION_LETTERS_PAUSED", "0") == "1"
 
 import config

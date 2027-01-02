@@ -132,7 +132,11 @@
                 {% endif %}
 
                 <div class="col-12 {% if video %}col-lg-6{% else %}col-lg-8 col-xl-7{% endif %}">
+                    {% if video_writes_paused %}
+                        <div class="alert alert-warning">Загрузка видеовизиток временно приостановлена.</div>
+                    {% endif %}
                     <form id="video-form" method="post" enctype="multipart/form-data" class="card">
+                        <input type="hidden" name="application_id" value="{{ request.selection_application.pk }}">
                         <div class="card-body">
                             {% csrf_token %}
 
@@ -216,7 +220,7 @@
                             </div>
 
                             <div class="d-grid d-md-flex gap-2 gap-md-3">
-                                <button type="submit" id="submit-button" class="btn btn-primary flex-grow-1">
+                                <button type="submit" id="submit-button" class="btn btn-primary flex-grow-1"{% if video_writes_paused %} disabled{% endif %}>
                                     Сохранить
                                 </button>
                             </div>
