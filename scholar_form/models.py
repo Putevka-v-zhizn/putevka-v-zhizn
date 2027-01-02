@@ -786,10 +786,6 @@ class ScholarVideo(models.Model):
     def has_schedule_file(self) -> bool:
         return bool(self.schedule_yandex_disk_path or getattr(self.schedule_file, "name", ""))
 
-    @property
-    def transcription_source_version(self):
-        return self.yandex_disk_path or self.file.name or str(self.pk)
-
     def reset_transcription(self):
         self.transcript_text = ""
         self.transcript_status = "PENDING"
