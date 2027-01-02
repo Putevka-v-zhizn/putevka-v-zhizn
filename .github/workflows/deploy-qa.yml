@@ -16,6 +16,7 @@ on:
           - stop
           - seed-test-users
           - seed-nto-demo
+          - seed-step7-video
           - diagnose
       accounts_json:
         description: "QA accounts with username, program and password_hash; never plaintext passwords"
@@ -242,7 +243,7 @@ jobs:
           EOF
 
   seed-test-users:
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'seed-test-users' || github.event.inputs.action == 'seed-nto-demo' || github.event.inputs.action == 'diagnose')
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'seed-test-users' || github.event.inputs.action == 'seed-nto-demo' || github.event.inputs.action == 'seed-step7-video' || github.event.inputs.action == 'diagnose')
     runs-on: ubuntu-latest
     environment: qa
     steps:
@@ -257,6 +258,18 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/qa_deploy_key
           chmod 600 ~/.ssh/qa_deploy_key
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+      - name: Generate silent QA video fixtures
+        if: inputs.action == 'seed-step7-video'
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          mkdir -p "$RUNNER_TEMP/step7-video"
+          for color in blue green red; do
+            ffmpeg -hide_banner -loglevel error -f lavfi -i "color=c=$color:s=160x96:r=10:d=1" -c:v libx264 -pix_fmt yuv420p -movflags +faststart "$RUNNER_TEMP/step7-video/$color.mp4"
+          done
       - name: Prepare QA test data
         env:
           DEPLOY_HOST: ${{ secrets.QA_DEPLOY_HOST }}
@@ -266,7 +279,7 @@ jobs:
           QA_ACTION: ${{ inputs.action }}
         run: |
           python - <<'PY'
-          import json, os, pathlib, shlex, subprocess, sys
+          import base64, json, os, pathlib, shlex, subprocess, sys
           connection = ['ssh', '-i', os.path.expanduser('~/.ssh/qa_deploy_key'), os.environ['DEPLOY_USER'] + '@' + os.environ['DEPLOY_HOST']]
           directory = 'cd ' + shlex.quote(os.environ['DEPLOY_PATH'])
           if os.environ['QA_ACTION'] == 'diagnose':
@@ -274,6 +287,12 @@ jobs:
               sys.exit(0)
           if os.environ['QA_ACTION'] == 'seed-nto-demo':
               script = 'SEED_QA_NTO = True\n' + pathlib.Path('deploy/qa/create_nto_demo.py').read_text()
+          elif os.environ['QA_ACTION'] == 'seed-step7-video':
+              folder = pathlib.Path(os.environ['RUNNER_TEMP']) / 'step7-video'
+              fixtures = {p.stem: base64.b64encode(p.read_bytes()).decode('ascii') for p in folder.glob('*.mp4')}
+              script_path = pathlib.Path('deploy/qa/seed_step7_video.py')
+              source = 'FIXTURES = ' + repr(fixtures) + '\n' + script_path.read_text(encoding='utf-8')
+              script = 'exec(compile(' + repr(source) + ', "seed_step7_video.py", "exec"))\n'
           else:
               accounts = json.loads(os.environ['ACCOUNTS_JSON'])
               script = 'ACCOUNTS = ' + repr(accounts) + '\n'
