@@ -174,6 +174,13 @@ def enqueue_interview_transcription(interview) -> AiTask | None:
     )
 
 
+def _scholar_video_source_version(video) -> str:
+    path = video.yandex_disk_path or video.file.name or str(video.pk)
+    if len(path) <= AiTask._meta.get_field("source_version").max_length:
+        return path
+    return f"path:{_version_from_value(path)}"
+
+
 def enqueue_scholar_video_transcription(video) -> AiTask | None:
     if not video.has_video_file or video.transcript_status == "DONE":
         logger.debug(
@@ -188,7 +195,7 @@ def enqueue_scholar_video_transcription(video) -> AiTask | None:
         AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION,
         video,
         {"file_url": f"/internal/ai/files/{token}/", "language": "ru"},
-        source_version=video.transcription_source_version,
+        source_version=_scholar_video_source_version(video),
     )
 
 
@@ -338,7 +345,7 @@ def mark_source_processing(task: AiTask) -> None:
         obj.transcript_error = ""
         obj.save(update_fields=["transcript_status", "transcript_error"])
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
-        if task.source_version != obj.transcription_source_version:
+        if task.source_version != _scholar_video_source_version(obj):
             return
         obj.transcript_status = "PROCESSING"
         obj.transcript_error = ""
@@ -357,7 +364,7 @@ def mark_source_failed(task: AiTask, error: str) -> None:
         obj.transcript_error = error
         obj.save(update_fields=["transcript_status", "transcript_error"])
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
-        if task.source_version != obj.transcription_source_version:
+        if task.source_version != _scholar_video_source_version(obj):
             return
         obj.transcript_status = "FAILED"
         obj.transcript_error = error
@@ -402,7 +409,7 @@ def apply_task_result(task: AiTask, result: dict[str, Any]) -> None:
         enqueue_interview_result_fill(obj)
         logger.info("Applied AI interview transcript task_id=%s interview_id=%s transcript_chars=%s", task.pk, obj.pk, len(obj.transcript or ""))
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
-        if task.source_version != obj.transcription_source_version:
+        if task.source_version != _scholar_video_source_version(obj):
             return
         obj.transcript_text = result.get("transcript", "")
         obj.transcript_status = "DONE"

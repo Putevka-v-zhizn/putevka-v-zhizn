@@ -1572,6 +1572,7 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         self.assertEqual(_get_upload_status_payload(self.application.pk, "finalize-2")["state"], "error")
 
 
+    @override_settings(YANDEX_DISK_VIDEO_FOLDER="Control videos/" + "long folder " * 8)
     def test_video_replacement_preserves_links_and_isolates_application_writes(self):
         self.application.selection_step = UserInfo.SelectionStep.VIDEO
         self.application.save(update_fields=["selection_step"])
@@ -1618,6 +1619,14 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         original.refresh_from_db()
         self.assertEqual(original.yandex_disk_path, second_path)
         self.assertEqual(original.assets.count(), 3)
+        version_limit = AiTask._meta.get_field("source_version").max_length
+        self.assertGreater(len(first_path), version_limit)
+        versions = set(AiTask.objects.filter(
+            task_type=AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION, source_object_id=original.pk,
+        ).values_list("source_version", flat=True))
+        self.assertIn("disk:/original.mp4", versions)
+        self.assertEqual(len([version for version in versions if version.startswith("path:")]), 2)
+        self.assertTrue(all(len(version) <= version_limit for version in versions))
         with patch("scholar_form.views.get_download_url", return_value="https://download.example/original") as download:
             self.assertRedirects(
                 self.client.get(historical_url), "https://download.example/original", fetch_redirect_response=False,

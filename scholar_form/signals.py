@@ -1,5 +1,6 @@
 import logging
 
+from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
@@ -34,7 +35,8 @@ def scholar_form_done(sender, instance=None, forms=None, data=None, **kwargs):
 @receiver(post_save, sender=ScholarVideo)
 def enqueue_scholar_video_ai_task(sender, instance: ScholarVideo, **kwargs):
     try:
-        enqueue_scholar_video_transcription(instance)
+        with transaction.atomic():
+            enqueue_scholar_video_transcription(instance)
     except Exception as e:
         logger.warning("Failed to enqueue scholar video AI task for %s: %s", instance.pk, e)
 
