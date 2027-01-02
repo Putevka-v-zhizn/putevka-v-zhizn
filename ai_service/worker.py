@@ -10,7 +10,7 @@ from ai_service.client import DjangoAiClient
 from ai_service.logging_config import configure_logging
 from ai_service.tasks.fill_form import ask_openai_fill
 from ai_service.tasks.reviewer import review_letter
-from ai_service.tasks.transcribe import transcribe_media_file
+from ai_service.tasks.transcribe import NoAudioStreamError, transcribe_media_file
 from structured_logging import STRUCTURED, event_log
 from worker_activity import record_success
 
@@ -111,8 +111,10 @@ def run_once(client: DjangoAiClient) -> bool:
             result = execute_task(client, task)
         except Exception as exc:
             task_error = (type(exc), exc, exc.__traceback__)
+            retryable = not isinstance(exc, NoAudioStreamError)
+            error = type(exc).__name__ if STRUCTURED and retryable else str(exc)
             try:
-                client.fail(task_id, type(exc).__name__ if STRUCTURED else str(exc), retryable=True)
+                client.fail(task_id, error, retryable=retryable)
             except Exception:
                 event_log(logger, logging.ERROR, "task_finished", exc_info=True, result="report_error", **fields)
             else:

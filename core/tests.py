@@ -2125,6 +2125,33 @@ class AiServiceUnitTests(TestCase):
 
         client.fail.assert_called_once_with("task-fail", "bad result", retryable=True)
 
+    def test_worker_fails_video_without_audio_on_first_attempt(self):
+        from ai_service.worker import run_once
+
+        client = Mock()
+        client.claim.return_value = {
+            "id": "task-no-audio",
+            "type": "scholar_video_transcription",
+            "payload": {"file_url": "http://files/video.mp4"},
+        }
+        with (
+            patch("ai_service.worker.STRUCTURED", True),
+            patch("ai_service.worker._with_downloaded_file", return_value="video.mp4"),
+            patch("ai_service.worker.os.remove") as remove,
+            patch("ai_service.tasks.transcribe._run", return_value='{"streams": [], "format": {"duration": "30"}}') as run,
+        ):
+            self.assertTrue(run_once(client))
+
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][0], "ffprobe")
+        remove.assert_called_once_with("video.mp4")
+        client.complete.assert_not_called()
+        client.fail.assert_called_once_with(
+            "task-no-audio",
+            "В видео нет аудиодорожки. Для транскрибации загрузите видео со звуком.",
+            retryable=False,
+        )
+
     def test_django_ai_client_posts_expected_payloads_and_downloads_content(self):
         from ai_service.client import DjangoAiClient
 
