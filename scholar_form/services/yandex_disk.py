@@ -678,22 +678,24 @@ def _dated_candidate_filename(label: str, user_or_id, ext: str, unique_suffix: s
     return file_stem + ext
 
 
-def build_video_disk_path(user_or_id, file_name: str, unique_suffix: str = "") -> str:
+def build_video_disk_path(user_or_id, file_name: str, unique_suffix: str = "", *, application_id=None) -> str:
     ext = _clean_extension(file_name, ".mp4")
     return _join_disk_path(
         _setting("YANDEX_DISK_VIDEO_FOLDER", DEFAULT_VIDEO_FOLDER) or DEFAULT_VIDEO_FOLDER,
         str(timezone.localdate().year),
         _candidate_folder_name(user_or_id),
+        f"application-{application_id}" if application_id is not None else "",
         _dated_candidate_filename("Видеовизитка", user_or_id, ext, unique_suffix=unique_suffix),
     )
 
 
-def build_schedule_disk_path(user_or_id, file_name: str, unique_suffix: str = "") -> str:
+def build_schedule_disk_path(user_or_id, file_name: str, unique_suffix: str = "", *, application_id=None) -> str:
     ext = _clean_extension(file_name, ".pdf")
     return _join_disk_path(
         _setting("YANDEX_DISK_VIDEO_FOLDER", DEFAULT_VIDEO_FOLDER) or DEFAULT_VIDEO_FOLDER,
         str(timezone.localdate().year),
         _candidate_folder_name(user_or_id),
+        f"application-{application_id}" if application_id is not None else "",
         _dated_candidate_filename("График занятий", user_or_id, ext, unique_suffix=unique_suffix),
     )
 

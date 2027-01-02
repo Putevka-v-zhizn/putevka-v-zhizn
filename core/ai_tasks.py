@@ -188,7 +188,7 @@ def enqueue_scholar_video_transcription(video) -> AiTask | None:
         AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION,
         video,
         {"file_url": f"/internal/ai/files/{token}/", "language": "ru"},
-        source_version=video.yandex_disk_path or getattr(video.file, "name", "") or str(video.pk),
+        source_version=video.transcription_source_version,
     )
 
 
@@ -338,6 +338,8 @@ def mark_source_processing(task: AiTask) -> None:
         obj.transcript_error = ""
         obj.save(update_fields=["transcript_status", "transcript_error"])
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
+        if task.source_version != obj.transcription_source_version:
+            return
         obj.transcript_status = "PROCESSING"
         obj.transcript_error = ""
         obj.save(update_fields=["transcript_status", "transcript_error"])
@@ -355,6 +357,8 @@ def mark_source_failed(task: AiTask, error: str) -> None:
         obj.transcript_error = error
         obj.save(update_fields=["transcript_status", "transcript_error"])
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
+        if task.source_version != obj.transcription_source_version:
+            return
         obj.transcript_status = "FAILED"
         obj.transcript_error = error
         obj.save(update_fields=["transcript_status", "transcript_error"])
@@ -398,6 +402,8 @@ def apply_task_result(task: AiTask, result: dict[str, Any]) -> None:
         enqueue_interview_result_fill(obj)
         logger.info("Applied AI interview transcript task_id=%s interview_id=%s transcript_chars=%s", task.pk, obj.pk, len(obj.transcript or ""))
     elif task.task_type == AiTask.Type.SCHOLAR_VIDEO_TRANSCRIPTION:
+        if task.source_version != obj.transcription_source_version:
+            return
         obj.transcript_text = result.get("transcript", "")
         obj.transcript_status = "DONE"
         obj.transcript_error = ""

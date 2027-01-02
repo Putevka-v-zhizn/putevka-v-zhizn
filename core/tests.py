@@ -57,7 +57,6 @@ from scholar_form.views import (
     _rollback_uploaded_assets,
     _set_upload_status,
     _store_pending_upload,
-    _upload_suffix,
     _validate_direct_upload_meta,
     build_video_asset_context,
 )
@@ -722,7 +721,7 @@ class StaffFlowTests(IntegrationTestCase):
         )
         self.assertRedirects(response, reverse("staff_scholar_dossier", args=[self.candidate.id]))
 
-        video = self.candidate.scholar_video
+        video = self.candidate.scholar_videos.get()
         video.refresh_from_db()
         self.assertEqual(video.score, 87)
         self.assertEqual(video.review, "Ready for next stage")
@@ -1373,20 +1372,21 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         super().setUp()
         self.user = self.create_finished_candidate("video-helper@example.com")
         self.client.force_login(self.user)
+        self.application = self.user.selection_applications.get(selection_id=SelectionApplication.SEASON_ID)
 
     def test_upload_status_and_pending_upload_cache_helpers(self):
-        _set_upload_status(self.user.id, "upload-1", state="pending", message="Started", percent=10, asset="video")
-        status = _get_upload_status_payload(self.user.id, "upload-1")
+        _set_upload_status(self.application.pk, "upload-1", state="pending", message="Started", percent=10, asset="video")
+        status = _get_upload_status_payload(self.application.pk, "upload-1")
 
         self.assertEqual(status["state"], "pending")
         self.assertEqual(status["percent"], 10)
         self.assertEqual(status["asset"], "video")
 
         payload = {"video": {"name": "intro.mp4"}}
-        _store_pending_upload(self.user.id, "upload-1", payload)
-        self.assertEqual(_get_pending_upload(self.user.id, "upload-1"), payload)
-        _clear_pending_upload(self.user.id, "upload-1")
-        self.assertIsNone(_get_pending_upload(self.user.id, "upload-1"))
+        _store_pending_upload(self.application.pk, "upload-1", payload)
+        self.assertEqual(_get_pending_upload(self.application.pk, "upload-1"), payload)
+        _clear_pending_upload(self.application.pk, "upload-1")
+        self.assertIsNone(_get_pending_upload(self.application.pk, "upload-1"))
 
     def test_validate_direct_upload_meta_accepts_valid_and_rejects_invalid(self):
         meta = _validate_direct_upload_meta(
@@ -1447,8 +1447,12 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         with patch("scholar_form.views.get_download_url", side_effect=["https://video", "https://schedule"]):
             context = build_video_asset_context(video)
 
-        self.assertEqual(context["video_download_url"], "https://video")
-        self.assertEqual(context["schedule_download_url"], "https://schedule")
+            self.assertRedirects(
+                self.client.get(context["video_download_url"]), "https://video", fetch_redirect_response=False,
+            )
+            self.assertRedirects(
+                self.client.get(context["schedule_download_url"]), "https://schedule", fetch_redirect_response=False,
+            )
         self.assertEqual(context["video_mime"], "video/mp4")
 
         with patch("scholar_form.views.get_download_url", side_effect=yandex_disk.YandexDiskError("failed")):
@@ -1461,7 +1465,9 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         with patch("scholar_form.services.yandex_disk.get_public_download_url", return_value="https://download"):
             context = build_video_asset_context(video)
 
-        self.assertEqual(context["video_download_url"], "https://download")
+            self.assertRedirects(
+                self.client.get(context["video_download_url"]), "https://download", fetch_redirect_response=False,
+            )
         self.assertEqual(context["video_name"], "intro.webm")
         self.assertEqual(context["video_mime"], "video/webm")
 
@@ -1470,14 +1476,15 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         with patch("scholar_form.views.delete_resource", side_effect=lambda path, **kwargs: deleted.append(path)):
             _rollback_uploaded_assets(
                 [{"new_path": "disk:/new-video.mp4", "asset": "video"}, {"new_path": "", "asset": "schedule"}],
+                application_id=self.application.pk,
                 user_id=self.user.id,
                 upload_id="rollback-1",
             )
 
         self.assertEqual(deleted, ["disk:/new-video.mp4"])
-        self.assertEqual(_get_upload_status_payload(self.user.id, "rollback-1")["state"], "rollback")
+        self.assertEqual(_get_upload_status_payload(self.application.pk, "rollback-1")["state"], "rollback")
 
-    def test_form_error_payload_and_upload_suffix(self):
+    def test_form_error_payload(self):
         from core.forms import FeedbackForm
 
         form = FeedbackForm(data={"message": "", "website": "spam"})
@@ -1486,9 +1493,9 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
 
         self.assertIn("message", payload)
         self.assertIn("non_field_errors", payload)
-        self.assertEqual(_upload_suffix("abc-123-!"), "abc123")
 
-    def test_candidate_video_pages_and_upload_endpoints_smoke(self):
+    @patch("scholar_form.views.get_upload_url", return_value="https://upload.example/file")
+    def test_candidate_video_pages_and_upload_endpoints_smoke(self, upload_url):
         self.user.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
         VideoInstruction.objects.create(title="Video", text="Record", url="https://example.com")
 
@@ -1499,11 +1506,11 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
             reverse("my_video_upload_init"),
             data={
                 "upload_id": "upload-video",
-                "video_name": "intro.mp4",
-                "video_type": "video/mp4",
+                "video_file_name": "intro.mp4",
+                "video_content_type": "video/mp4",
                 "video_size": "1024",
-                "schedule_name": "schedule.pdf",
-                "schedule_type": "application/pdf",
+                "schedule_file_name": "schedule.pdf",
+                "schedule_content_type": "application/pdf",
                 "schedule_size": "512",
             },
         )
@@ -1522,13 +1529,11 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
         self.assertFalse(response.json()["ok"])
 
         _store_pending_upload(
-            self.user.id,
+            self.application.pk,
             "finalize-1",
             {
                 "video_path": "disk:/video.mp4",
                 "schedule_path": "disk:/schedule.pdf",
-                "previous_video_path": "",
-                "previous_schedule_path": "",
             },
         )
         with patch("scholar_form.views.resource_exists", return_value=True), patch("scholar_form.views.delete_resource"):
@@ -1543,21 +1548,19 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json()["ok"])
-        video = self.user.scholar_video
+        video = self.user.scholar_videos.get()
         video.refresh_from_db()
         self.assertEqual(video.yandex_disk_path, "disk:/video.mp4")
-        self.assertEqual(_get_upload_status_payload(self.user.id, "finalize-1")["state"], "done")
+        self.assertEqual(_get_upload_status_payload(self.application.pk, "finalize-1")["state"], "done")
 
     def test_video_upload_finalize_rolls_back_when_remote_file_missing(self):
         self.user.selection_applications.update(selection_step=UserInfo.SelectionStep.VIDEO)
         _store_pending_upload(
-            self.user.id,
+            self.application.pk,
             "finalize-2",
             {
                 "video_path": "disk:/missing.mp4",
                 "schedule_path": "",
-                "previous_video_path": "",
-                "previous_schedule_path": "",
             },
         )
 
@@ -1566,7 +1569,80 @@ class ScholarVideoViewHelperTests(IntegrationTestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertFalse(response.json()["ok"])
-        self.assertEqual(_get_upload_status_payload(self.user.id, "finalize-2")["state"], "error")
+        self.assertEqual(_get_upload_status_payload(self.application.pk, "finalize-2")["state"], "error")
+
+
+    def test_video_replacement_preserves_links_and_isolates_application_writes(self):
+        self.application.selection_step = UserInfo.SelectionStep.VIDEO
+        self.application.save(update_fields=["selection_step"])
+        old_selection = self.application.selection
+        selection = Selection.objects.create(
+            direction=old_selection.direction, academic_year="2027",
+            opens_at=old_selection.closes_at,
+            closes_at=old_selection.closes_at + timezone.timedelta(days=1),
+        )
+        other = SelectionApplication.objects.create(
+            user=self.user, selection=selection, selection_step=UserInfo.SelectionStep.VIDEO,
+        )
+        original = ScholarVideo.objects.create(
+            user=self.user, selection_application=self.application,
+            yandex_disk_path="disk:/original.mp4", score=3,
+        )
+        page_url = reverse("my_video_page")
+        historical_url = self.client.get(page_url).context["video_download_url"]
+        init_url = reverse("my_video_upload_init")
+        finalize_url = reverse("my_video_upload_finalize")
+        upload = {
+            "upload_id": "same-upload-id",
+            "video_file_name": "same-name.mp4",
+            "video_content_type": "video/mp4",
+            "video_size": "1024",
+        }
+        with patch("scholar_form.views.get_upload_url", return_value="https://upload.example/file") as upload_url, \
+             patch("scholar_form.views.resource_exists", return_value=True), \
+             patch("scholar_form.views.delete_resource") as delete_resource:
+            self.assertEqual(self.client.post(init_url, {**upload, "application_id": other.pk}).status_code, 200)
+            self.assertEqual(self.client.post(finalize_url, upload).status_code, 400)
+            self.assertEqual(self.client.post(init_url, upload).status_code, 200)
+            self.assertIn(f"/application-{other.pk}/", upload_url.call_args_list[0].args[0])
+            first_path = upload_url.call_args.args[0]
+            self.assertIn(f"/application-{self.application.pk}/", first_path)
+            self.assertEqual(self.client.post(finalize_url, upload).status_code, 200)
+            self.assertEqual(self.client.post(init_url, upload).status_code, 200)
+            second_path = upload_url.call_args.args[0]
+            self.assertNotEqual(first_path, second_path)
+            self.assertEqual(self.client.post(finalize_url, upload).status_code, 200)
+            self.assertEqual(self.client.post(finalize_url, {**upload, "application_id": other.pk}).status_code, 200)
+            delete_resource.assert_not_called()
+
+        original.refresh_from_db()
+        self.assertEqual(original.yandex_disk_path, second_path)
+        self.assertEqual(original.assets.count(), 3)
+        with patch("scholar_form.views.get_download_url", return_value="https://download.example/original") as download:
+            self.assertRedirects(
+                self.client.get(historical_url), "https://download.example/original", fetch_redirect_response=False,
+            )
+            download.assert_called_once_with("disk:/original.mp4")
+
+        staff = User.objects.create_user(username="video-reviewer", is_staff=True)
+        self.client.force_login(staff)
+        staff_url = reverse("staff_video_detail", args=[self.user.pk])
+        response = self.client.post(staff_url, {"application_id": other.pk, "score": "8", "review": "Reviewed"})
+        self.assertEqual(response.status_code, 302)
+        original.refresh_from_db()
+        self.assertEqual(original.score, 3)
+        self.assertEqual(other.scholar_video.score, 8)
+
+        with override_settings(SCHOLAR_VIDEO_WRITES_PAUSED=True):
+            self.assertEqual(self.client.post(staff_url, {"application_id": other.pk, "score": "9"}).status_code, 503)
+            self.client.force_login(self.user)
+            self.assertEqual(self.client.post(init_url, upload).status_code, 503)
+            self.assertEqual(self.client.post(finalize_url, upload).status_code, 503)
+            self.assertEqual(self.client.post(page_url).status_code, 503)
+            with patch("scholar_form.views.get_download_url", return_value="https://download.example/original"):
+                self.assertEqual(self.client.get(historical_url).status_code, 302)
+        self.client.force_login(self.create_finished_candidate("other-video-owner@example.com"))
+        self.assertEqual(self.client.get(historical_url).status_code, 404)
 
 
 class StaffPageSmokeTests(IntegrationTestCase):
@@ -1880,7 +1956,7 @@ class StaffPageSmokeTests(IntegrationTestCase):
         self.assertFalse(Notification.objects.exists())
 
     def test_video_deadline_notifies_on_assignment_and_rescheduling(self):
-        self.candidate.scholar_video.delete()
+        self.candidate.scholar_videos.get().delete()
         staff_url = reverse("staff_video_detail", args=[self.candidate.id])
         first_deadline = timezone.localtime() + timezone.timedelta(days=3)
         new_deadline = first_deadline + timezone.timedelta(days=2)
@@ -1934,8 +2010,7 @@ class StaffPageSmokeTests(IntegrationTestCase):
             reverse("staff_video_detail", args=[self.candidate.id]),
             fetch_redirect_response=False,
         )
-        self.candidate.scholar_video.refresh_from_db()
-        self.assertTrue(self.candidate.scholar_video.yandex_disk_path.startswith("public:"))
+        self.assertTrue(self.candidate.scholar_videos.get().yandex_disk_path.startswith("public:"))
 
         doc = self.candidate.documents.first()
         response = self.client.post(

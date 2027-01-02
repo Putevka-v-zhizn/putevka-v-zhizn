@@ -28,9 +28,18 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(ScholarVideo)
 class ScholarVideoAdmin(admin.ModelAdmin):
-    list_display = ('user',)
-    list_filter = ('updated_at',)
-    raw_id_fields = ('user',)
+    list_display = ("user", "selection_application")
+    list_filter = ("updated_at",)
+    raw_id_fields = ("user", "selection_application")
+
+    def has_add_permission(self, request):
+        return not settings.SCHOLAR_VIDEO_WRITES_PAUSED and super().has_add_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        return not settings.SCHOLAR_VIDEO_WRITES_PAUSED and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not settings.SCHOLAR_VIDEO_WRITES_PAUSED and super().has_delete_permission(request, obj)
 
 
 class UserPersonalDataInline(admin.StackedInline):

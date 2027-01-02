@@ -5,11 +5,14 @@ import uuid
 from pathlib import Path
 
 import config
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.http import JsonResponse
+from django.db import transaction
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
@@ -18,7 +21,7 @@ from core.models import TelegramAccount
 from review_by_tutor.models import TestAssignment
 from review_by_tutor.utils.selection_stages import require_selection_step, require_test_writes_enabled
 from scholar_form.forms import ScholarVideoForm, UserPersonalDataForm, UserProfileForm
-from scholar_form.models import ScholarVideo, UserInfo, UserPersonalData, VideoInstruction
+from scholar_form.models import ScholarVideo, ScholarVideoAsset, SelectionApplication, UserInfo, UserPersonalData, VideoInstruction
 from scholar_form.services.selection_stages import application_url
 from scholar_form.services.yandex_disk import (
     YandexDiskError,
@@ -33,6 +36,7 @@ from scholar_form.services.yandex_disk import (
 
 logger = logging.getLogger(__name__)
 
+VIDEO_WRITES_PAUSED_MESSAGE = "Загрузка и оценка видеовизиток временно приостановлены."
 UPLOAD_STATUS_TTL_SECONDS = 60 * 60
 VIDEO_MAX_SIZE = 200 * 1024 * 1024
 SCHEDULE_MAX_SIZE = 20 * 1024 * 1024
@@ -46,15 +50,15 @@ SCHEDULE_ALLOWED_TYPES = {
 SCHEDULE_ALLOWED_EXT = {".pdf", ".doc", ".docx"}
 
 
-def _upload_status_key(user_id, upload_id):
-    return f"scholar-video-upload:{user_id}:{upload_id}"
+def _upload_status_key(application_id, upload_id):
+    return f"scholar-video-upload:application:{application_id}:{upload_id}"
 
 
-def _pending_upload_key(user_id, upload_id):
-    return f"scholar-video-pending:{user_id}:{upload_id}"
+def _pending_upload_key(application_id, upload_id):
+    return f"scholar-video-pending:application:{application_id}:{upload_id}"
 
 
-def _set_upload_status(user_id, upload_id, *, state, message, percent=None, asset=None):
+def _set_upload_status(application_id, upload_id, *, state, message, percent=None, asset=None):
     if not upload_id:
         return
 
@@ -65,29 +69,29 @@ def _set_upload_status(user_id, upload_id, *, state, message, percent=None, asse
         "asset": asset or "",
         "updated_at": timezone.now().isoformat(),
     }
-    cache.set(_upload_status_key(user_id, upload_id), payload, UPLOAD_STATUS_TTL_SECONDS)
+    cache.set(_upload_status_key(application_id, upload_id), payload, UPLOAD_STATUS_TTL_SECONDS)
 
 
-def _get_upload_status_payload(user_id, upload_id):
+def _get_upload_status_payload(application_id, upload_id):
     if not upload_id:
         return None
-    return cache.get(_upload_status_key(user_id, upload_id))
+    return cache.get(_upload_status_key(application_id, upload_id))
 
 
-def _store_pending_upload(user_id, upload_id, payload):
+def _store_pending_upload(application_id, upload_id, payload):
     if upload_id:
-        cache.set(_pending_upload_key(user_id, upload_id), payload, UPLOAD_STATUS_TTL_SECONDS)
+        cache.set(_pending_upload_key(application_id, upload_id), payload, UPLOAD_STATUS_TTL_SECONDS)
 
 
-def _get_pending_upload(user_id, upload_id):
+def _get_pending_upload(application_id, upload_id):
     if not upload_id:
         return None
-    return cache.get(_pending_upload_key(user_id, upload_id))
+    return cache.get(_pending_upload_key(application_id, upload_id))
 
 
-def _clear_pending_upload(user_id, upload_id):
+def _clear_pending_upload(application_id, upload_id):
     if upload_id:
-        cache.delete(_pending_upload_key(user_id, upload_id))
+        cache.delete(_pending_upload_key(application_id, upload_id))
 
 
 def _resolve_file_url(remote_path, local_field):
@@ -115,6 +119,33 @@ def _guess_mime(name):
     return mime
 
 
+def _video_asset_url(video, kind, remote_path, local_file):
+    if video.pk and (remote_path or local_file):
+        asset_id = video.assets.filter(
+            kind=kind, remote_path=remote_path, local_path=local_file.name or "",
+        ).values_list("pk", flat=True).first()
+        if asset_id:
+            return reverse("scholar_video_asset", args=[asset_id])
+    return _resolve_file_url(remote_path, local_file)
+
+
+@login_required
+@require_GET
+def scholar_video_asset(request, asset_id):
+    assets = ScholarVideoAsset.objects.select_related("video")
+    if not request.user.is_staff:
+        assets = assets.filter(video__user=request.user)
+    asset = get_object_or_404(assets, pk=asset_id)
+    field = asset.video.file if asset.kind == ScholarVideoAsset.Kind.VIDEO else asset.video.schedule_file
+    field.name = asset.local_path
+    url = _resolve_file_url(asset.remote_path, field)
+    if not url:
+        return HttpResponse("Файл временно недоступен.", status=502)
+    response = redirect(url)
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 def build_video_asset_context(video):
     if not video:
         return {
@@ -129,8 +160,12 @@ def build_video_asset_context(video):
         video_name = video.video_storage_name
         schedule_name = video.schedule_storage_name
 
-        video_download_url = _resolve_file_url(video.yandex_disk_path, video.file)
-        schedule_download_url = _resolve_file_url(video.schedule_yandex_disk_path, video.schedule_file)
+        video_download_url = _video_asset_url(
+            video, ScholarVideoAsset.Kind.VIDEO, video.yandex_disk_path, video.file,
+        )
+        schedule_download_url = _video_asset_url(
+            video, ScholarVideoAsset.Kind.SCHEDULE, video.schedule_yandex_disk_path, video.schedule_file,
+        )
     except Exception:
         logger.exception("Failed to build video asset context for scholar_video_id=%s", getattr(video, "pk", None))
         return {
@@ -187,14 +222,9 @@ def _validate_direct_upload_meta(*, file_name, content_type, size, allowed_types
     }
 
 
-def _upload_suffix(upload_id):
-    cleaned = "".join(ch for ch in (upload_id or "") if ch.isalnum())
-    return cleaned[:8] or str(int(time.time()))
-
-
-def _make_upload_retry_callback(*, user_id, upload_id, asset):
+def _make_upload_retry_callback(*, application_id, upload_id, asset):
     return lambda next_attempt, total_attempts, message: _set_upload_status(
-        user_id,
+        application_id,
         upload_id,
         state="retrying",
         message=message,
@@ -203,7 +233,7 @@ def _make_upload_retry_callback(*, user_id, upload_id, asset):
     )
 
 
-def _rollback_uploaded_assets(uploaded_assets, *, user_id, upload_id):
+def _rollback_uploaded_assets(uploaded_assets, *, application_id, user_id, upload_id):
     for item in reversed(uploaded_assets):
         new_path = item.get("new_path") or ""
         asset = item.get("asset") or ""
@@ -211,7 +241,7 @@ def _rollback_uploaded_assets(uploaded_assets, *, user_id, upload_id):
             continue
 
         _set_upload_status(
-            user_id,
+            application_id,
             upload_id,
             state="rollback",
             message="Откатываем загруженные файлы после ошибки",
@@ -249,46 +279,6 @@ def _rollback_uploaded_assets(uploaded_assets, *, user_id, upload_id):
             )
 
 
-def _delete_replaced_assets(uploaded_assets, *, user_id, upload_id):
-    for item in uploaded_assets:
-        previous_path = item.get("previous_path") or ""
-        new_path = item.get("new_path") or ""
-        asset = item.get("asset") or ""
-        if not previous_path or previous_path == new_path:
-            continue
-
-        try:
-            logger.info(
-                "Deleting replaced scholar asset user_id=%s upload_id=%s asset=%s old_path=%s new_path=%s",
-                user_id,
-                upload_id,
-                asset,
-                previous_path,
-                new_path,
-            )
-            delete_resource(
-                previous_path,
-                log_context={"user_id": user_id, "upload_id": upload_id, "asset": asset, "disk_path": previous_path},
-            )
-        except YandexDiskError as exc:
-            logger.warning(
-                "Failed to delete replaced scholar asset user_id=%s upload_id=%s asset=%s old_path=%s error=%s",
-                user_id,
-                upload_id,
-                asset,
-                previous_path,
-                exc,
-            )
-        else:
-            logger.info(
-                "Deleted replaced scholar asset user_id=%s upload_id=%s asset=%s old_path=%s",
-                user_id,
-                upload_id,
-                asset,
-                previous_path,
-            )
-
-
 def _upload_scholar_video_assets(obj, form, *, upload_id=""):
     uploaded_video = form.cleaned_data.get("file")
     uploaded_schedule = form.cleaned_data.get("schedule_file")
@@ -302,7 +292,9 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
 
     try:
         if uploaded_video:
-            disk_path = build_video_disk_path(obj.user, uploaded_video.name)
+            disk_path = build_video_disk_path(
+                obj.user, uploaded_video.name, uuid.uuid4().hex, application_id=obj.selection_application_id,
+            )
             logger.info(
                 "Uploading scholar video asset user_id=%s upload_id=%s asset=video file_name=%s size=%s disk_path=%s",
                 obj.user_id,
@@ -312,7 +304,7 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 disk_path,
             )
             _set_upload_status(
-                obj.user_id,
+                obj.selection_application_id,
                 upload_id,
                 state="uploading_to_yandex",
                 message="Сервер загружает видео на Яндекс Диск",
@@ -323,7 +315,7 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 uploaded_file=uploaded_video,
                 disk_path=disk_path,
                 progress_callback=lambda sent, total: _set_upload_status(
-                    obj.user_id,
+                    obj.selection_application_id,
                     upload_id,
                     state="uploading_to_yandex",
                     message="Сервер загружает видео на Яндекс Диск",
@@ -335,17 +327,19 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                     "upload_id": upload_id,
                     "asset": "video",
                 },
-                retry_callback=_make_upload_retry_callback(user_id=obj.user_id, upload_id=upload_id, asset="video"),
+                retry_callback=_make_upload_retry_callback(
+                    application_id=obj.selection_application_id, upload_id=upload_id, asset="video",
+                ),
             )
             obj.file = None
             obj.yandex_disk_path = disk_path
             obj.yandex_disk_uploaded_at = timezone.now()
             obj.yandex_disk_error = ""
+            obj.reset_transcription()
             uploaded_assets.append(
                 {
                     "asset": "video",
                     "new_path": disk_path,
-                    "previous_path": previous_video_path,
                 }
             )
             logger.info(
@@ -356,7 +350,9 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
             )
 
         if uploaded_schedule:
-            disk_path = build_schedule_disk_path(obj.user, uploaded_schedule.name)
+            disk_path = build_schedule_disk_path(
+                obj.user, uploaded_schedule.name, uuid.uuid4().hex, application_id=obj.selection_application_id,
+            )
             logger.info(
                 "Uploading scholar video asset user_id=%s upload_id=%s asset=schedule file_name=%s size=%s disk_path=%s",
                 obj.user_id,
@@ -366,7 +362,7 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 disk_path,
             )
             _set_upload_status(
-                obj.user_id,
+                obj.selection_application_id,
                 upload_id,
                 state="uploading_to_yandex",
                 message="Сервер загружает график на Яндекс Диск",
@@ -377,7 +373,7 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 uploaded_file=uploaded_schedule,
                 disk_path=disk_path,
                 progress_callback=lambda sent, total: _set_upload_status(
-                    obj.user_id,
+                    obj.selection_application_id,
                     upload_id,
                     state="uploading_to_yandex",
                     message="Сервер загружает график на Яндекс Диск",
@@ -389,7 +385,9 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                     "upload_id": upload_id,
                     "asset": "schedule",
                 },
-                retry_callback=_make_upload_retry_callback(user_id=obj.user_id, upload_id=upload_id, asset="schedule"),
+                retry_callback=_make_upload_retry_callback(
+                    application_id=obj.selection_application_id, upload_id=upload_id, asset="schedule",
+                ),
             )
             obj.schedule_file = None
             obj.schedule_yandex_disk_path = disk_path
@@ -399,7 +397,6 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 {
                     "asset": "schedule",
                     "new_path": disk_path,
-                    "previous_path": previous_schedule_path,
                 }
             )
             logger.info(
@@ -409,7 +406,9 @@ def _upload_scholar_video_assets(obj, form, *, upload_id=""):
                 disk_path,
             )
     except Exception:
-        _rollback_uploaded_assets(uploaded_assets, user_id=obj.user_id, upload_id=upload_id)
+        _rollback_uploaded_assets(
+            uploaded_assets, application_id=obj.selection_application_id, user_id=obj.user_id, upload_id=upload_id,
+        )
         obj.yandex_disk_path = previous_video_path
         obj.schedule_yandex_disk_path = previous_schedule_path
         obj.yandex_disk_uploaded_at = previous_video_uploaded_at
@@ -481,11 +480,18 @@ def personal_info(request):
 @ensure_registration_gate("protected")
 @require_selection_step(UserInfo.SelectionStep.VIDEO)
 @require_POST
+@transaction.atomic
 def my_video_upload_init(request):
-    instance, _ = ScholarVideo.objects.get_or_create(user=request.user)
+    if settings.SCHOLAR_VIDEO_WRITES_PAUSED:
+        return JsonResponse({"ok": False, "error": VIDEO_WRITES_PAUSED_MESSAGE}, status=503)
+    application = request.selection_application
+    SelectionApplication.objects.select_for_update().get(pk=application.pk)
     upload_id = (request.POST.get("upload_id", "") or "").strip()[:128]
     if not upload_id:
         return JsonResponse({"ok": False, "error": "upload_id is required"}, status=400)
+
+    if _get_pending_upload(application.pk, upload_id):
+        return JsonResponse({"ok": False, "error": "Загрузка уже начата."}, status=409)
 
     try:
         video_meta = None
@@ -515,7 +521,7 @@ def my_video_upload_init(request):
                 size_message="Файл графика не должен превышать 20 МБ.",
             )
     except ValueError as exc:
-        _set_upload_status(request.user.pk, upload_id, state="error", message=str(exc))
+        _set_upload_status(application.pk, upload_id, state="error", message=str(exc))
         return JsonResponse({"ok": False, "error": str(exc)}, status=400)
 
     upload_targets = {}
@@ -523,14 +529,12 @@ def my_video_upload_init(request):
         "created_at": timezone.now().isoformat(),
         "video_path": "",
         "schedule_path": "",
-        "previous_video_path": instance.yandex_disk_path,
-        "previous_schedule_path": instance.schedule_yandex_disk_path,
     }
-    suffix = _upload_suffix(upload_id)
+    suffix = uuid.uuid4().hex
 
     try:
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="preparing",
             message="Подготавливаем прямую загрузку в Яндекс Диск",
@@ -538,7 +542,7 @@ def my_video_upload_init(request):
         )
 
         if video_meta:
-            disk_path = build_video_disk_path(request.user, video_meta["name"], unique_suffix=suffix)
+            disk_path = build_video_disk_path(request.user, video_meta["name"], unique_suffix=suffix, application_id=application.pk)
             upload_targets["video"] = {
                 "url": get_upload_url(
                     disk_path,
@@ -550,7 +554,7 @@ def my_video_upload_init(request):
             pending_payload["video_path"] = disk_path
 
         if schedule_meta:
-            disk_path = build_schedule_disk_path(request.user, schedule_meta["name"], unique_suffix=suffix)
+            disk_path = build_schedule_disk_path(request.user, schedule_meta["name"], unique_suffix=suffix, application_id=application.pk)
             upload_targets["schedule"] = {
                 "url": get_upload_url(
                     disk_path,
@@ -561,7 +565,7 @@ def my_video_upload_init(request):
             }
             pending_payload["schedule_path"] = disk_path
 
-        _store_pending_upload(request.user.pk, upload_id, pending_payload)
+        _store_pending_upload(application.pk, upload_id, pending_payload)
         logger.info(
             "Scholar direct upload initialized for user_id=%s upload_id=%s video=%s schedule=%s",
             request.user.pk,
@@ -570,7 +574,7 @@ def my_video_upload_init(request):
             bool(schedule_meta),
         )
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="ready",
             message="Временная ссылка получена, начинаем прямую загрузку",
@@ -583,7 +587,7 @@ def my_video_upload_init(request):
             request.user.pk,
             upload_id,
         )
-        _set_upload_status(request.user.pk, upload_id, state="error", message=str(exc))
+        _set_upload_status(application.pk, upload_id, state="error", message=str(exc))
         return JsonResponse({"ok": False, "error": str(exc)}, status=502)
 
 
@@ -591,20 +595,25 @@ def my_video_upload_init(request):
 @ensure_registration_gate("protected")
 @require_selection_step(UserInfo.SelectionStep.VIDEO)
 @require_POST
+@transaction.atomic
 def my_video_upload_finalize(request):
-    instance, _ = ScholarVideo.objects.get_or_create(user=request.user)
+    if settings.SCHOLAR_VIDEO_WRITES_PAUSED:
+        return JsonResponse({"ok": False, "error": VIDEO_WRITES_PAUSED_MESSAGE}, status=503)
+    application = request.selection_application
+    SelectionApplication.objects.select_for_update().get(pk=application.pk)
     upload_id = (request.POST.get("upload_id", "") or "").strip()[:128]
     if not upload_id:
         return JsonResponse({"ok": False, "error": "upload_id is required"}, status=400)
 
-    pending = _get_pending_upload(request.user.pk, upload_id)
+    pending = _get_pending_upload(application.pk, upload_id)
     if not pending:
         return JsonResponse({"ok": False, "error": "Сессия загрузки не найдена. Начните загрузку заново."}, status=400)
 
+    instance, _ = ScholarVideo.objects.get_for_update_or_create(request.user, application)
     form = ScholarVideoForm(request.POST, instance=instance)
     if not form.is_valid():
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="error",
             message="Проверьте форму. Видео должно быть MP4/WebM/MOV, а график — PDF/DOC/DOCX.",
@@ -618,7 +627,7 @@ def my_video_upload_finalize(request):
 
     try:
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="verifying",
             message="Проверяем файлы на Яндекс Диске",
@@ -638,11 +647,11 @@ def my_video_upload_finalize(request):
             obj.yandex_disk_path = video_path
             obj.yandex_disk_uploaded_at = timezone.now()
             obj.yandex_disk_error = ""
+            obj.reset_transcription()
             uploaded_assets.append(
                 {
                     "asset": "video",
                     "new_path": video_path,
-                    "previous_path": pending.get("previous_video_path", ""),
                 }
             )
 
@@ -655,18 +664,18 @@ def my_video_upload_finalize(request):
                 {
                     "asset": "schedule",
                     "new_path": schedule_path,
-                    "previous_path": pending.get("previous_schedule_path", ""),
                 }
             )
 
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="saving",
             message="Сохраняем запись о видеовизитке",
             percent=100,
         )
-        obj.save()
+        with transaction.atomic():
+            obj.save()
     except YandexDiskError as exc:
         logger.exception(
             "Scholar direct upload finalize failed for user_id=%s upload_id=%s elapsed=%.2fs",
@@ -675,9 +684,12 @@ def my_video_upload_finalize(request):
             time.monotonic() - started_at,
         )
         if uploaded_assets:
-            _rollback_uploaded_assets(uploaded_assets, user_id=request.user.pk, upload_id=upload_id)
+            _rollback_uploaded_assets(
+                uploaded_assets, application_id=application.pk, user_id=request.user.pk, upload_id=upload_id,
+            )
+            _clear_pending_upload(application.pk, upload_id)
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="error",
             message=str(exc),
@@ -691,9 +703,12 @@ def my_video_upload_finalize(request):
             time.monotonic() - started_at,
         )
         if uploaded_assets:
-            _rollback_uploaded_assets(uploaded_assets, user_id=request.user.pk, upload_id=upload_id)
+            _rollback_uploaded_assets(
+                uploaded_assets, application_id=application.pk, user_id=request.user.pk, upload_id=upload_id,
+            )
+            _clear_pending_upload(application.pk, upload_id)
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="error",
             message="Не удалось завершить загрузку. Попробуйте еще раз.",
@@ -703,10 +718,9 @@ def my_video_upload_finalize(request):
             status=500,
         )
     else:
-        _delete_replaced_assets(uploaded_assets, user_id=request.user.pk, upload_id=upload_id)
-        _clear_pending_upload(request.user.pk, upload_id)
+        _clear_pending_upload(application.pk, upload_id)
         _set_upload_status(
-            request.user.pk,
+            application.pk,
             upload_id,
             state="done",
             message="Загрузка завершена",
@@ -726,8 +740,17 @@ def my_video_upload_finalize(request):
 @login_required
 @ensure_registration_gate("protected")
 @require_selection_step(UserInfo.SelectionStep.VIDEO)
+@transaction.atomic
 def my_video_page(request):
-    instance, _ = ScholarVideo.objects.get_or_create(user=request.user)
+    application = request.selection_application
+    if request.method == "POST":
+        if settings.SCHOLAR_VIDEO_WRITES_PAUSED:
+            return HttpResponse(VIDEO_WRITES_PAUSED_MESSAGE, status=503)
+        instance, _ = ScholarVideo.objects.get_for_update_or_create(request.user, application)
+    else:
+        instance = ScholarVideo.objects.for_application(request.user.pk, application).first()
+        if instance is None:
+            instance = ScholarVideo(user=request.user, selection_application=application)
     video_instruction = VideoInstruction.get_current()
     is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     upload_id = (request.POST.get("upload_id", "") or "").strip()[:128]
@@ -756,7 +779,7 @@ def my_video_page(request):
                 bool(uploaded_schedule),
             )
             _set_upload_status(
-                request.user.pk,
+                application.pk,
                 upload_id,
                 state="preparing",
                 message="Подготавливаем файлы к отправке",
@@ -766,13 +789,14 @@ def my_video_page(request):
             try:
                 uploaded_assets = _upload_scholar_video_assets(obj, form, upload_id=upload_id)
                 _set_upload_status(
-                    request.user.pk,
+                    application.pk,
                     upload_id,
                     state="saving",
                     message="Сохраняем запись о видеовизитке",
                     percent=100,
                 )
-                obj.save()
+                with transaction.atomic():
+                    obj.save()
             except YandexDiskError as exc:
                 if uploaded_video and not uploaded_schedule:
                     target_field = "file"
@@ -798,7 +822,7 @@ def my_video_page(request):
                     time.monotonic() - started_at,
                 )
                 _set_upload_status(
-                    request.user.pk,
+                    application.pk,
                     upload_id,
                     state="error",
                     message=str(exc),
@@ -814,7 +838,9 @@ def my_video_page(request):
                     )
             except Exception:
                 if uploaded_assets:
-                    _rollback_uploaded_assets(uploaded_assets, user_id=request.user.pk, upload_id=upload_id)
+                    _rollback_uploaded_assets(
+                        uploaded_assets, application_id=application.pk, user_id=request.user.pk, upload_id=upload_id,
+                    )
                     obj.yandex_disk_path = previous_video_path
                     obj.schedule_yandex_disk_path = previous_schedule_path
                     obj.yandex_disk_uploaded_at = previous_video_uploaded_at
@@ -830,7 +856,7 @@ def my_video_page(request):
                     time.monotonic() - started_at,
                 )
                 _set_upload_status(
-                    request.user.pk,
+                    application.pk,
                     upload_id,
                     state="error",
                     message="Не удалось завершить загрузку. Попробуйте еще раз.",
@@ -846,7 +872,6 @@ def my_video_page(request):
                         status=500,
                     )
             else:
-                _delete_replaced_assets(uploaded_assets, user_id=request.user.pk, upload_id=upload_id)
                 logger.info(
                     "Scholar video saved for user_id=%s upload_id=%s video_path=%s schedule_path=%s elapsed=%.2fs",
                     request.user.pk,
@@ -856,7 +881,7 @@ def my_video_page(request):
                     time.monotonic() - started_at,
                 )
                 _set_upload_status(
-                    request.user.pk,
+                    application.pk,
                     upload_id,
                     state="done",
                     message="Загрузка завершена",
@@ -865,7 +890,7 @@ def my_video_page(request):
                 messages.success(request, "Данные по видеовизитке сохранены.")
                 if is_ajax:
                     return JsonResponse({"ok": True})
-                return redirect("my_video_page")
+                return redirect(application_url("my_video_page", application))
         else:
             logger.info(
                 "ScholarVideoForm invalid for user_id=%s errors=%s",
@@ -873,7 +898,7 @@ def my_video_page(request):
                 form.errors.as_json(),
             )
             _set_upload_status(
-                request.user.pk,
+                application.pk,
                 upload_id,
                 state="error",
                 message="Проверьте форму. Видео должно быть MP4/WebM/MOV, а график — PDF/DOC/DOCX.",
@@ -897,6 +922,7 @@ def my_video_page(request):
             "form": form,
             "video": instance,
             "video_instruction": video_instruction,
+            "video_writes_paused": settings.SCHOLAR_VIDEO_WRITES_PAUSED,
             "active": "my_video_page",
             "now": timezone.now(),
             **build_video_asset_context(instance),
@@ -909,11 +935,12 @@ def my_video_page(request):
 @require_selection_step(UserInfo.SelectionStep.VIDEO)
 @require_GET
 def my_video_upload_status(request):
+    application = request.selection_application
     upload_id = (request.GET.get("upload_id", "") or "").strip()[:128]
     if not upload_id:
         return JsonResponse({"ok": False, "error": "upload_id is required"}, status=400)
 
-    payload = _get_upload_status_payload(request.user.pk, upload_id)
+    payload = _get_upload_status_payload(application.pk, upload_id)
     if not payload:
         return JsonResponse(
             {

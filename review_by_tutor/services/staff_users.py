@@ -27,7 +27,6 @@ def build_staff_users_queryset(request):
         .select_related(
             "user_info",
             "telegram_account",
-            "scholar_video",
         )
         .prefetch_related(
             "user_info__planned_exams",
@@ -206,7 +205,10 @@ def _annotate_staff_users(qs):
         .values("is_favorite")[:1]
     )
 
-    video_qs = ScholarVideo.objects.filter(user_id=OuterRef("pk"))
+    video_qs = ScholarVideo.objects.filter(user_id=OuterRef("pk")).filter(
+        Q(selection_application__selection_id=SelectionApplication.SEASON_ID)
+        | Q(selection_application__isnull=True)
+    ).order_by(F("selection_application_id").desc(nulls_last=True))
     video_has_file = Exists(
         video_qs.filter(
             Q(yandex_disk_path__gt="") |

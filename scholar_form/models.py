@@ -1,4 +1,5 @@
 import mimetypes
+import uuid
 import re
 from datetime import timedelta
 from pathlib import Path, PurePosixPath
@@ -507,7 +508,15 @@ class SelectionApplication(models.Model):
 
 
 def video_upload_to(instance, filename):
+    if instance.selection_application_id:
+        return f"videos/visits/application-{instance.selection_application_id}/{uuid.uuid4().hex}/{filename}"
     return f"videos/visits/{instance.user_id}/{filename}"
+
+
+def schedule_upload_to(instance, filename):
+    if instance.selection_application_id:
+        return f"scholar_video_schedules/application-{instance.selection_application_id}/{uuid.uuid4().hex}/{filename}"
+    return f"scholar_video_schedules/{filename}"
 
 
 def validate_video_size(f):
@@ -528,8 +537,33 @@ def default_video_deadline():
     return timezone.now() + timedelta(days=30)
 
 
+class ScholarVideoQuerySet(models.QuerySet):
+    def for_application(self, user_id, application):
+        videos = self.filter(user_id=user_id)
+        if application is None:
+            return videos.filter(selection_application__isnull=True)
+        if application.selection_id == SelectionApplication.SEASON_ID:
+            return videos.filter(
+                models.Q(selection_application=application) | models.Q(selection_application__isnull=True)
+            ).order_by(models.F("selection_application_id").desc(nulls_last=True))
+        return videos.filter(selection_application=application)
+
+    def get_for_update_or_create(self, user, application):
+        video = self.for_application(user.pk, application).select_for_update().first()
+        if video is not None:
+            if application is not None and video.selection_application_id is None:
+                self.filter(pk=video.pk).update(selection_application=application)
+                video.selection_application = application
+            return video, False
+        return self.select_for_update().get_or_create(user=user, selection_application=application)
+
+
 class ScholarVideo(models.Model):
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="scholar_video")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="scholar_videos")
+    selection_application = models.OneToOneField(
+        SelectionApplication, on_delete=models.CASCADE, related_name="scholar_video", null=True, blank=True,
+    )
+    objects = ScholarVideoQuerySet.as_manager()
     review = models.TextField(verbose_name="Отзыв", blank=True, null=True)
     score = models.PositiveIntegerField(verbose_name="Оценка в баллах", blank=True, null=True)
     transcript_text = models.TextField(
@@ -552,7 +586,8 @@ class ScholarVideo(models.Model):
     transcript_updated_at = models.DateTimeField(null=True, blank=True)
 
     schedule_file = models.FileField(
-        upload_to="scholar_video_schedules/",
+        upload_to=schedule_upload_to,
+        max_length=1024,
         blank=True,
         null=True,
         validators=[
@@ -664,6 +699,7 @@ class ScholarVideo(models.Model):
     file = models.FileField(
         "Видео",
         upload_to=video_upload_to,
+        max_length=1024,
         validators=[validate_video_size, validate_video_ext],
         help_text="MP4/WebM, до 200 МБ",
         blank=True,
@@ -709,10 +745,21 @@ class ScholarVideo(models.Model):
     class Meta:
         verbose_name = "Видеовизитка"
         verbose_name_plural = "Видеовизитки"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user"], condition=models.Q(selection_application__isnull=True),
+                name="unique_unbound_scholar_video",
+            ),
+        ]
 
     def __str__(self):
         return f"Видеовизитка {self.user.get_full_name() or self.user.username}"
 
+
+    def clean(self):
+        super().clean()
+        if self.selection_application_id and self.selection_application.user_id != self.user_id:
+            raise ValidationError({"selection_application": "Заявка должна принадлежать участнику."})
 
     @staticmethod
     def _storage_name(remote_path: str, local_field) -> str:
@@ -740,12 +787,33 @@ class ScholarVideo(models.Model):
         return bool(self.schedule_yandex_disk_path or getattr(self.schedule_file, "name", ""))
 
     @property
+    def transcription_source_version(self):
+        return self.yandex_disk_path or self.file.name or str(self.pk)
+
+    def reset_transcription(self):
+        self.transcript_text = ""
+        self.transcript_status = "PENDING"
+        self.transcript_error = ""
+        self.transcript_updated_at = None
+
+    @property
     def video_storage_name(self) -> str:
         return self._storage_name(self.yandex_disk_path, self.file)
 
     @property
     def schedule_storage_name(self) -> str:
         return self._storage_name(self.schedule_yandex_disk_path, self.schedule_file)
+
+
+class ScholarVideoAsset(models.Model):
+    class Kind(models.TextChoices):
+        VIDEO = "video", "Видео"
+        SCHEDULE = "schedule", "График"
+
+    video = models.ForeignKey(ScholarVideo, on_delete=models.CASCADE, related_name="assets")
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    remote_path = models.CharField(max_length=1024, blank=True)
+    local_path = models.CharField(max_length=1024, blank=True)
 
 
 class UserPersonalData(models.Model):
