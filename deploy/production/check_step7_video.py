@@ -79,7 +79,9 @@ def read_video_prefix(asset):
 
 
 def verify_release():
-    historic = ScholarVideoAsset.objects.filter(kind="video", video_id__lt=control.pk).select_related("video")
+    historic = ScholarVideoAsset.objects.filter(kind="video", video_id__lt=control.pk).exclude(
+        video__user__username__startswith="prod-step7-video-",
+    ).select_related("video")
     for candidates in (historic.exclude(remote_path=""), historic.filter(remote_path="").exclude(local_path="")):
         for asset in candidates.order_by("pk")[:8]:
             try:
@@ -95,7 +97,6 @@ def verify_release():
         raise RuntimeError("Could not read a pre-release video")
     print("STEP7_OLD_VIDEO_OK", flush=True)
     handler = logging.StreamHandler()
-    handler.setLevel(logging.ERROR)
     logging.getLogger("scholar_form.views").addHandler(handler)
     logging.getLogger("scholar_form.signals").addHandler(handler)
     handler.setLevel(logging.WARNING)

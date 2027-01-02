@@ -29,6 +29,11 @@ on:
         type: boolean
         default: false
 
+      verify_video_sha:
+        description: "Exact deployed commit for the video verification"
+        type: string
+        required: false
+
 permissions:
   contents: read
 
@@ -272,6 +277,7 @@ jobs:
           done
       - name: Verify the deployed step 7 release
         env:
+          EXPECTED_SHA: ${{ inputs.verify_video_sha }}
           DEPLOY_HOST: ${{ vars.PROD_DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.PROD_DEPLOY_USER }}
           DEPLOY_PATH: ${{ vars.PROD_DEPLOY_PATH }}
@@ -280,13 +286,14 @@ jobs:
           DEPLOY_KNOWN_HOSTS: ${{ vars.PROD_DEPLOY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
           install -m 700 -d ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/production_deploy_key
           chmod 600 ~/.ssh/production_deploy_key
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
           host=$(printf '%q' "$DEPLOY_HEALTHCHECK_HOST")
-          remote="cd $(printf '%q' "$DEPLOY_PATH") && test \$(git rev-parse HEAD) = e18637b78ad49ae6d7c7886e7a5f109966b32efd && bash scripts/wait-for-web-ready.sh $host && docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T -e STEP7_SMOKE_HOST=$host web python manage.py shell --verbosity 0"
+          remote="cd $(printf '%q' "$DEPLOY_PATH") && test \$(git rev-parse HEAD) = $EXPECTED_SHA && bash scripts/wait-for-web-ready.sh $host && docker compose -f docker-compose.yml -f docker-compose.production.yml exec -T -e STEP7_SMOKE_HOST=$host web python manage.py shell --verbosity 0"
           python - <<'PY' > "$RUNNER_TEMP/verify-step7.py"
           import base64
           import os
@@ -296,7 +303,7 @@ jobs:
           source = "FIXTURES = " + repr(fixtures) + "\n" + Path("deploy/production/check_step7_video.py").read_text(encoding="utf-8")
           print("exec(compile(" + repr(source) + ', "production_step7_video", "exec"))')
           PY
-          ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "$remote" < "$RUNNER_TEMP/verify-step7.py" | tee "$RUNNER_TEMP/verify-step7.log"
+          ssh -i ~/.ssh/production_deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 -o ConnectionAttempts=3 "$DEPLOY_USER@$DEPLOY_HOST" "$remote" < "$RUNNER_TEMP/verify-step7.py" | tee "$RUNNER_TEMP/verify-step7.log"
           grep -q '^STEP7_PROD_OK ' "$RUNNER_TEMP/verify-step7.log"
 
   deploy-mcp:
